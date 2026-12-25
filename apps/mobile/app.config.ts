@@ -326,6 +326,7 @@ const config: ExpoConfig = {
         data: [{ scheme: "https", host: HOSTED_APP_HOST, pathPrefix: "/threads/" }],
         category: ["BROWSABLE", "DEFAULT"],
       },
+      { action: "ASSIST", category: ["DEFAULT"] },
     ],
   },
   web: {

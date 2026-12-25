@@ -63,6 +63,10 @@ class MainActivity : NitroActivity() {
 
   private fun forwardIntent(intent: Intent?) {
     if (intent == null) return
+    if (intent.action == Intent.ACTION_ASSIST) {
+      clearNavigationIntent()
+      return
+    }
     if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
       if (HybridT3Platform.handleIncomingShareIntent(this, intent)) {
         clearNavigationIntent()
