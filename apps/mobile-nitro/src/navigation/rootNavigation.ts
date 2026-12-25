@@ -104,6 +104,12 @@ export function useSelectedSplitDetail(tab: keyof TabRoutes): SelectedSplitDetai
 
 let container: Container | null = null;
 let queued: AppLink | null = null;
+const pendingUntilReady: Array<() => void> = [];
+
+export function whenRootNavigationReady(run: () => void): void {
+  if (container?.isReady()) run();
+  else pendingUntilReady.push(run);
+}
 
 /** The `ref` for App's NavigationContainer. */
 export function attachRootNavigation(ref: Container | null): void {
@@ -118,6 +124,7 @@ export function flushRootNavigation(): void {
   // Before the link: its thread is not on a stack yet, so recording would drop its pending prompt.
   recordRootNavigationState();
   if (link !== null) openAppLink(link);
+  for (const run of pendingUntilReady.splice(0)) run();
 }
 
 function tabsState(): NavState | undefined {

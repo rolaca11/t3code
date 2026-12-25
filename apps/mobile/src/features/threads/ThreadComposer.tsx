@@ -29,7 +29,12 @@ import {
 } from "@t3tools/shared/usageLimits";
 import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
-import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
+import {
+  StackActions,
+  useFocusEffect,
+  useIsFocused,
+  useNavigation,
+} from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
 import type { ComponentProps, ReactNode } from "react";
 import {
@@ -154,6 +159,7 @@ import {
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import { rawAudioChoiceAtom } from "../voice-input/VoiceInputProvider";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
+import { useAssistDictation } from "../voice-input/assistDictation";
 import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
@@ -633,6 +639,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   };
   const isEditorLocked = composerLocked || voiceInput.freezesEditor;
   const isSubmissionLocked = composerLocked || voiceInput.blocksSubmission;
+  const isScreenFocused = useIsFocused();
+  useAssistDictation({
+    enabled: props.isDraft === true && !props.hidden && isScreenFocused,
+    canStart: voiceInput.isAvailable && !isSubmissionLocked,
+    busy: voiceInput.sessionBusy,
+    start: startVoiceInput,
+  });
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
     messages,

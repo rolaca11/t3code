@@ -6,6 +6,12 @@ const quickActionsState = vi.hoisted(() => ({
   initial: null as MockQuickAction | null,
   listeners: [] as Array<(action: MockQuickAction) => void>,
   consumeLaunchIntent: vi.fn<() => Promise<boolean>>(async () => true),
+  consumeAssistLaunch: vi.fn<() => Promise<boolean>>(async () => false),
+  assistListeners: [] as Array<() => void>,
+  rootState: undefined as { index: number; routes: Array<{ name: string }> } | undefined,
+  newTaskRegistered: false,
+  dispatchKeyboardCommand: vi.fn<(command: string) => boolean>(),
+  registrationListeners: [] as Array<() => void>,
   readyQueue: [] as Array<() => void>,
   navigationReady: false,
 }));
@@ -27,6 +33,7 @@ vi.mock("expo-quick-actions", () => ({
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
 vi.mock("../../lib/rootNavigation", () => ({
+  rootNavigationRef: { getRootState: () => quickActionsState.rootState },
   whenRootNavigationReady: (callback: () => void) => {
     if (quickActionsState.navigationReady) {
       callback();
@@ -37,6 +44,31 @@ vi.mock("../../lib/rootNavigation", () => ({
 }));
 vi.mock("../../native/androidLaunchIntent", () => ({
   consumeAndroidLaunchIntent: () => quickActionsState.consumeLaunchIntent(),
+  consumeAndroidAssistLaunch: () => quickActionsState.consumeAssistLaunch(),
+  addAndroidAssistListener: (listener: () => void) => {
+    quickActionsState.assistListeners.push(listener);
+    return () => {
+      quickActionsState.assistListeners.splice(
+        quickActionsState.assistListeners.indexOf(listener),
+        1,
+      );
+    };
+  },
+}));
+vi.mock("../keyboard/hardwareKeyboardCommands", () => ({
+  dispatchHardwareKeyboardCommand: (command: string) =>
+    quickActionsState.dispatchKeyboardCommand(command),
+  getRegisteredHardwareKeyboardCommands: () =>
+    new Set(quickActionsState.newTaskRegistered ? ["newTask"] : []),
+  subscribeToHardwareKeyboardCommandRegistrations: (listener: () => void) => {
+    quickActionsState.registrationListeners.push(listener);
+    return () => {
+      quickActionsState.registrationListeners.splice(
+        quickActionsState.registrationListeners.indexOf(listener),
+        1,
+      );
+    };
+  },
 }));
 vi.mock("../../connection/catalog", () => ({
   environmentCatalog: { catalogValueAtom: {} },
@@ -59,6 +91,7 @@ vi.mock("./appShortcuts", async () => {
 });
 
 import type { RecentThreadShortcut } from "../../persistence/imperative";
+import { assistDictation } from "../voice-input/assistDictation";
 import { createRecentThreadShortcuts, installAppShortcuts } from "./appShortcutsRuntime";
 
 const thread = (threadId: string, title = threadId): RecentThreadShortcut => ({
@@ -103,6 +136,50 @@ describe("installAppShortcuts", () => {
     quickActionsState.consumeLaunchIntent.mockResolvedValue(true);
     quickActionsState.readyQueue.length = 0;
     quickActionsState.navigationReady = false;
+    quickActionsState.consumeAssistLaunch.mockReset();
+    quickActionsState.consumeAssistLaunch.mockResolvedValue(false);
+    quickActionsState.assistListeners.length = 0;
+    quickActionsState.rootState = undefined;
+    quickActionsState.newTaskRegistered = false;
+    quickActionsState.dispatchKeyboardCommand.mockReset();
+    quickActionsState.registrationListeners.length = 0;
+    assistDictation.observeNavigation(false);
+  });
+
+  it("starts New task for the assistant gesture once, without replaying or stacking it", async () => {
+    let assistPending = true;
+    quickActionsState.consumeAssistLaunch.mockImplementation(async () => {
+      const launched = assistPending;
+      assistPending = false;
+      return launched;
+    });
+    const dispatch = quickActionsState.dispatchKeyboardCommand;
+    dispatch.mockImplementation(() => quickActionsState.newTaskRegistered);
+    const dispose = installAppShortcuts(vi.fn());
+    await flushReady();
+    expect(dispatch.mock.results.map((result) => result.value)).toEqual([false]);
+
+    quickActionsState.newTaskRegistered = true;
+    for (const listener of quickActionsState.registrationListeners) listener();
+    expect(dispatch).toHaveBeenLastCalledWith("newTask");
+    expect(dispatch.mock.results.map((result) => result.value)).toEqual([false, true]);
+    expect(quickActionsState.registrationListeners).toHaveLength(0);
+    expect(assistDictation.isPending()).toBe(true);
+    dispose();
+
+    assistDictation.observeNavigation(false);
+    quickActionsState.navigationReady = true;
+    quickActionsState.rootState = {
+      index: 1,
+      routes: [{ name: "Home" }, { name: "NewTaskProject" }],
+    };
+    const disposeReload = installAppShortcuts(vi.fn());
+    await flushReady();
+    expect(assistDictation.isPending()).toBe(false);
+    for (const listener of quickActionsState.assistListeners) listener();
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(assistDictation.isPending()).toBe(true);
+    disposeReload();
   });
 
   it("defers shortcut consumption until navigation is ready, navigates once, and skips after reload", async () => {

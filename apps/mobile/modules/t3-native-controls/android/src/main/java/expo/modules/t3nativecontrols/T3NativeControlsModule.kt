@@ -43,6 +43,17 @@ class T3NativeControlsModule : Module() {
 
     AsyncFunction("consumeLaunchIntent", ::consumeLaunchIntent).runOnQueue(Queues.MAIN)
 
+    Events("onAssist")
+
+    OnNewIntent { intent ->
+      if (
+        intent.action == Intent.ACTION_ASSIST &&
+        (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+      ) {
+        sendEvent("onAssist")
+      }
+    }
+
     AsyncFunction("generateDpopKey") { T3DpopKeys.generate() }
 
     AsyncFunction("dpopKeyMatches", T3DpopKeys::matches)
@@ -191,6 +202,7 @@ internal fun isConsumableLaunchIntent(
       (action == Intent.ACTION_VIEW || action == "android.nfc.action.NDEF_DISCOVERED")
   }
   "shortcut" -> action == "expo.modules.quickactions.SHORTCUT"
+  "assist" -> action == Intent.ACTION_ASSIST
   "notification" -> {
     val host = dataString?.let { Uri.parse(it).host }
     hasNotification &&

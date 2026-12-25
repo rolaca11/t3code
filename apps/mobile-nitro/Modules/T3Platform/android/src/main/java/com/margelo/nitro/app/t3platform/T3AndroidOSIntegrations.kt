@@ -326,6 +326,31 @@ internal object T3AndroidIncomingShareStore {
   }
 }
 
+internal object T3AndroidAssistStore {
+  private val lock = Any()
+  private var listener: Callback<() -> Unit>? = null
+  private var pending = false
+
+  fun emit() {
+    val target = synchronized(lock) {
+      val current = listener
+      if (current == null) pending = true
+      current
+    }
+    target?.callAndForget()
+  }
+
+  fun setListener(next: Callback<() -> Unit>?) {
+    val notifyNow = synchronized(lock) {
+      listener = next
+      val queued = next != null && pending
+      if (queued) pending = false
+      queued
+    }
+    if (notifyNow) next?.callAndForget()
+  }
+}
+
 internal object T3AndroidAppShortcutsStore {
   const val EXTRA_SHORTCUT_HREF = "com.t3tools.nitrotrial.SHORTCUT_HREF"
 

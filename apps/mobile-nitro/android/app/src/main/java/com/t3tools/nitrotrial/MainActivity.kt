@@ -64,6 +64,7 @@ class MainActivity : NitroActivity() {
   private fun forwardIntent(intent: Intent?) {
     if (intent == null) return
     if (intent.action == Intent.ACTION_ASSIST) {
+      HybridT3Platform.handleAssist()
       clearNavigationIntent()
       return
     }

@@ -12,7 +12,7 @@ export interface RecentThreadShortcut {
 
 const MAX_RECENT_THREAD_SHORTCUTS = 3;
 const NEW_TASK_SHORTCUT_ID = "new-task";
-const NEW_TASK_SHORTCUT_HREF = "/new";
+export const NEW_TASK_SHORTCUT_HREF = "/new";
 const THREAD_SHORTCUT_HREF_PATTERN = /^\/threads\/[^/?#]+\/[^/?#]+$/;
 
 function threadShortcutHref(thread: RecentThreadShortcut): string {

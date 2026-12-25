@@ -2,7 +2,10 @@ import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 
 interface AndroidLaunchIntentControls {
-  consumeLaunchIntent?(kind: "url" | "shortcut" | "notification"): Promise<boolean> | boolean;
+  consumeLaunchIntent?(
+    kind: "url" | "shortcut" | "notification" | "assist",
+  ): Promise<boolean> | boolean;
+  addListener?(event: "onAssist", listener: () => void): { remove(): void };
 }
 
 const native =
@@ -21,4 +24,19 @@ export async function consumeAndroidLaunchIntent(
   if (Platform.OS !== "android") return true;
   if (typeof native?.consumeLaunchIntent !== "function") return true;
   return await native.consumeLaunchIntent(kind);
+}
+
+// Older binaries resolve an unknown kind to false and never emit onAssist.
+const assistNative =
+  typeof native?.consumeLaunchIntent === "function" && typeof native.addListener === "function"
+    ? native
+    : null;
+
+export async function consumeAndroidAssistLaunch(): Promise<boolean> {
+  return (await assistNative?.consumeLaunchIntent?.("assist")) === true;
+}
+
+export function addAndroidAssistListener(listener: () => void): () => void {
+  const subscription = assistNative?.addListener?.("onAssist", listener);
+  return () => subscription?.remove();
 }

@@ -3,14 +3,20 @@ import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
 import { parseAppLink } from "../../navigation/appLinks.ts";
-import { activeNavigationRouteAtom, openAppLink } from "../../navigation/rootNavigation.ts";
+import {
+  activeNavigationRouteAtom,
+  openAppLink,
+  whenRootNavigationReady,
+} from "../../navigation/rootNavigation.ts";
 import { t3Platform } from "../../platform/native.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
+import { assistDictation } from "../voice/assistDictation.ts";
 import {
   buildAppShortcutItems,
   createRecentThreadShortcuts,
+  NEW_TASK_SHORTCUT_HREF,
   shortcutHref,
   type RecentThreadShortcut,
 } from "./appShortcuts.ts";
@@ -68,6 +74,15 @@ const activeThreadShortcutAtom = Atom.make((get): RecentThreadShortcut | null =>
   ),
 );
 
+const isNewChatRoute = (name: string | null) => name === "NewChat" || name === "NewChatProject";
+
+function openAssist(): void {
+  assistDictation.request();
+  if (isNewChatRoute(appAtomRegistry.get(activeNavigationRouteAtom).name)) return;
+  const link = parseAppLink(NEW_TASK_SHORTCUT_HREF);
+  if (link !== null) openAppLink(link);
+}
+
 /**
  * Installs app-lifetime quick action handling (cold & warm start) and deferred dynamic shortcut
  * publishing for both iOS and Android.
@@ -81,6 +96,12 @@ export function installAppShortcuts(): () => void {
       const link = parseAppLink(href);
       if (link !== null) openAppLink(link);
     });
+  } catch {}
+  const unsubscribeAssistRoute = appAtomRegistry.subscribe(activeNavigationRouteAtom, (route) =>
+    assistDictation.observeNavigation(isNewChatRoute(route.name)),
+  );
+  try {
+    platform.setAssistListener(() => whenRootNavigationReady(openAssist));
   } catch {}
 
   let unsubscribeThread: (() => void) | null = null;
@@ -118,8 +139,12 @@ export function installAppShortcuts(): () => void {
     if (installedRecents === recents) installedRecents = null;
     unsubscribeThread?.();
     unsubscribeCatalog?.();
+    unsubscribeAssistRoute();
     try {
       platform.setAppShortcutListener(undefined);
+    } catch {}
+    try {
+      platform.setAssistListener(undefined);
     } catch {}
   };
 }

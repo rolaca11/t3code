@@ -625,6 +625,10 @@ class HybridT3Platform : HybridT3PlatformSpec() {
     T3AndroidAppShortcutsStore.setListener(listener)
   }
 
+  override fun setAssistListener(listener: Callback<() -> Unit>?) {
+    T3AndroidAssistStore.setListener(listener)
+  }
+
   // Android has no App Intents catalog; widget actions still reach JS through the listener.
   override fun setIntentCatalog(json: String) {}
 
@@ -713,6 +717,10 @@ class HybridT3Platform : HybridT3PlatformSpec() {
 
     fun handleAppShortcut(href: String) {
       T3AndroidAppShortcutsStore.emitShortcut(href)
+    }
+
+    fun handleAssist() {
+      T3AndroidAssistStore.emit()
     }
 
     /** A Home Screen widget action for JS, such as `{ action: "sendMessage", … }`. */

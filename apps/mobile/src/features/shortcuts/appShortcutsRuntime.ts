@@ -5,8 +5,12 @@ import type { NavigationState } from "@react-navigation/native";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 
-import { whenRootNavigationReady } from "../../lib/rootNavigation";
-import { consumeAndroidLaunchIntent } from "../../native/androidLaunchIntent";
+import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
+import {
+  addAndroidAssistListener,
+  consumeAndroidAssistLaunch,
+  consumeAndroidLaunchIntent,
+} from "../../native/androidLaunchIntent";
 import { environmentCatalog } from "../../connection/catalog";
 import {
   loadRecentThreadShortcuts,
@@ -16,8 +20,15 @@ import {
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentThreadShells } from "../../state/threads";
 import {
+  dispatchHardwareKeyboardCommand,
+  getRegisteredHardwareKeyboardCommands,
+  subscribeToHardwareKeyboardCommandRegistrations,
+} from "../keyboard/hardwareKeyboardCommands";
+import { assistDictation } from "../voice-input/assistDictation";
+import {
   activeThreadRef,
   buildShortcutActions,
+  isNewTaskRoute,
   shortcutHref,
   withRecentThreadShortcut,
 } from "./appShortcuts";
@@ -138,6 +149,7 @@ const activeThreadShortcutAtom = Atom.make((get): RecentThreadShortcut | null =>
 export function recordAppShortcutNavigationState(state: NavigationState): void {
   // Launcher shortcuts are Android-only; iOS never subscribes to thread shells.
   if (Platform.OS !== "android") return;
+  assistDictation.observeNavigation(isNewTaskRoute(state));
   const next = activeThreadRef(state);
   const current = appAtomRegistry.get(activeThreadRefAtom);
   if (next?.environmentId === current?.environmentId && next?.threadId === current?.threadId) {
@@ -185,6 +197,39 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     };
   }
 
+  let stopWaitingForNewTask: (() => void) | null = null;
+  const startNewTask = () => {
+    if (!assistDictation.isPending() || isNewTaskRoute(rootNavigationRef.getRootState())) return;
+    if (dispatchHardwareKeyboardCommand("newTask") || stopWaitingForNewTask) return;
+    // The workspace layout registers New task once preferences load, which can trail navigation readiness.
+    stopWaitingForNewTask = subscribeToHardwareKeyboardCommandRegistrations(() => {
+      if (!getRegisteredHardwareKeyboardCommands().has("newTask")) return;
+      stopWaitingForNewTask?.();
+      stopWaitingForNewTask = null;
+      startNewTask();
+    });
+  };
+  const openAssist = () => {
+    if (disposed) return;
+    assistDictation.request();
+    startNewTask();
+  };
+  whenRootNavigationReady(() => {
+    if (disposed) return;
+    void consumeAndroidAssistLaunch().then(
+      (launched) => {
+        if (launched && !initialNavigationSuperseded) openAssist();
+      },
+      (error: unknown) => {
+        console.warn("[app-shortcuts] failed to consume launch assist intent", error);
+      },
+    );
+  });
+  const unsubscribeAssist = addAndroidAssistListener(() => {
+    initialNavigationSuperseded = true;
+    whenRootNavigationReady(openAssist);
+  });
+
   const recents = createRecentThreadShortcuts({
     load: loadRecentThreadShortcuts,
     save: saveRecentThreadShortcuts,
@@ -207,6 +252,8 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     disposed = true;
     if (installedRecents === recents) installedRecents = null;
     subscription.remove();
+    unsubscribeAssist();
+    stopWaitingForNewTask?.();
     unsubscribe();
     unsubscribeCatalog();
   };
