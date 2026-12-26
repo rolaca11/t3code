@@ -635,7 +635,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const isEditorLocked = composerLocked || voiceInput.freezesEditor;
   const isSubmissionLocked = composerLocked || voiceInput.blocksSubmission;
   useAssistDictation({
-    enabled: props.isDraft === true && !props.hidden,
+    enabled: props.isDraft === true && !props.hidden && voiceInput.isFocused,
     canStart: voiceInput.isAvailable && !isSubmissionLocked,
     busy: voiceInput.sessionBusy,
     start: startVoiceInput,

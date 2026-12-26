@@ -35,7 +35,6 @@ vi.mock("expo-quick-actions", () => ({
   setItems: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
-vi.mock("@react-navigation/native", () => ({ useNavigation: vi.fn() }));
 vi.mock("../../lib/rootNavigation", () => ({
   rootNavigationRef: { getRootState: () => quickActionsState.rootState },
   whenRootNavigationReady: (callback: () => void) => {
@@ -201,8 +200,9 @@ describe("installAppShortcuts", () => {
       quickActionsState.newTaskRegistered = true;
       const dispose = installAppShortcuts(vi.fn());
       for (const listener of quickActionsState.assistListeners) listener();
+      vi.advanceTimersByTime(1_499);
       expect(quickActionsState.dispatchKeyboardCommand).not.toHaveBeenCalled();
-      vi.runAllTimers();
+      vi.advanceTimersByTime(1);
       expect(quickActionsState.dispatchKeyboardCommand).toHaveBeenCalledExactlyOnceWith("newTask");
       dispose();
     } finally {

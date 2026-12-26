@@ -213,7 +213,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     stopWaitingForNewTask?.();
     stopWaitingForNewTask = null;
   };
-  // New task picks the default project from preferences and cached projects, which can both trail navigation readiness.
+  // The newTask command registers once preferences load. Cached projects, which pick the default project, can load later.
   const startNewTask = () => {
     if (!assistDictation.isFresh() || isNewTaskRoute(rootNavigationRef.getRootState())) {
       return stopWaiting();

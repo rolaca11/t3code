@@ -28,7 +28,8 @@ import kotlinx.coroutines.withContext
 class T3NativeControlsModule : Module() {
   private var filePreviewPromise: Promise? = null
 
-  @Suppress("TooGenericExceptionCaught") // Clear the pending promise before rethrowing.
+  // Clear the pending promise before rethrowing.
+  @Suppress("LongMethod", "TooGenericExceptionCaught")
   override fun definition() = ModuleDefinition {
     Name("T3NativeControls")
 
