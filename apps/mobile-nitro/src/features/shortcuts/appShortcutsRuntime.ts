@@ -16,7 +16,6 @@ import { assistDictation } from "../voice/assistDictation.ts";
 import {
   buildAppShortcutItems,
   createRecentThreadShortcuts,
-  NEW_TASK_SHORTCUT_HREF,
   shortcutHref,
   type RecentThreadShortcut,
 } from "./appShortcuts.ts";
@@ -77,10 +76,9 @@ const activeThreadShortcutAtom = Atom.make((get): RecentThreadShortcut | null =>
 const isNewChatRoute = (name: string | null) => name === "NewChat" || name === "NewChatProject";
 
 function openAssist(): void {
-  assistDictation.request();
-  if (isNewChatRoute(appAtomRegistry.get(activeNavigationRouteAtom).name)) return;
-  const link = parseAppLink(NEW_TASK_SHORTCUT_HREF);
-  if (link !== null) openAppLink(link);
+  const onNewChat = isNewChatRoute(appAtomRegistry.get(activeNavigationRouteAtom).name);
+  assistDictation.request(onNewChat);
+  if (!onNewChat) openAppLink({ kind: "new-chat" });
 }
 
 /**

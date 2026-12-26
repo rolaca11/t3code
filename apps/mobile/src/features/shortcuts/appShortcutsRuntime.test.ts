@@ -12,6 +12,9 @@ const quickActionsState = vi.hoisted(() => ({
   newTaskRegistered: false,
   dispatchKeyboardCommand: vi.fn<(command: string) => boolean>(),
   registrationListeners: [] as Array<() => void>,
+  shellCachesReadAtom: {},
+  shellCachesRead: false,
+  shellCacheListeners: [] as Array<() => void>,
   readyQueue: [] as Array<() => void>,
   navigationReady: false,
 }));
@@ -79,10 +82,25 @@ vi.mock("../../persistence/imperative", () => ({
 }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
-    get: vi.fn(),
+    get: (atom: unknown) =>
+      atom === quickActionsState.shellCachesReadAtom
+        ? quickActionsState.shellCachesRead
+        : undefined,
     set: vi.fn(),
-    subscribe: vi.fn(() => vi.fn()),
+    subscribe: (atom: unknown, listener: () => void) => {
+      if (atom !== quickActionsState.shellCachesReadAtom) return vi.fn();
+      quickActionsState.shellCacheListeners.push(listener);
+      return () => {
+        quickActionsState.shellCacheListeners.splice(
+          quickActionsState.shellCacheListeners.indexOf(listener),
+          1,
+        );
+      };
+    },
   },
+}));
+vi.mock("../../state/shell", () => ({
+  shellCachesReadAtom: quickActionsState.shellCachesReadAtom,
 }));
 vi.mock("../../state/threads", () => ({ environmentThreadShells: {} }));
 vi.mock("./appShortcuts", async () => {
@@ -143,43 +161,31 @@ describe("installAppShortcuts", () => {
     quickActionsState.newTaskRegistered = false;
     quickActionsState.dispatchKeyboardCommand.mockReset();
     quickActionsState.registrationListeners.length = 0;
+    quickActionsState.shellCachesRead = false;
+    quickActionsState.shellCacheListeners.length = 0;
     assistDictation.observeNavigation(false);
   });
 
-  it("starts New task for the assistant gesture once, without replaying or stacking it", async () => {
-    let assistPending = true;
-    quickActionsState.consumeAssistLaunch.mockImplementation(async () => {
-      const launched = assistPending;
-      assistPending = false;
-      return launched;
-    });
+  it("waits for the New task command and cached projects before starting New task once", async () => {
+    quickActionsState.consumeAssistLaunch.mockResolvedValue(true);
     const dispatch = quickActionsState.dispatchKeyboardCommand;
-    dispatch.mockImplementation(() => quickActionsState.newTaskRegistered);
+    dispatch.mockReturnValue(true);
     const dispose = installAppShortcuts(vi.fn());
     await flushReady();
-    expect(dispatch.mock.results.map((result) => result.value)).toEqual([false]);
+    quickActionsState.navigationReady = true;
+    for (const listener of quickActionsState.assistListeners) listener();
 
     quickActionsState.newTaskRegistered = true;
     for (const listener of quickActionsState.registrationListeners) listener();
-    expect(dispatch).toHaveBeenLastCalledWith("newTask");
-    expect(dispatch.mock.results.map((result) => result.value)).toEqual([false, true]);
+    expect(dispatch).not.toHaveBeenCalled();
+
+    quickActionsState.shellCachesRead = true;
+    for (const listener of quickActionsState.shellCacheListeners) listener();
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith("newTask");
     expect(quickActionsState.registrationListeners).toHaveLength(0);
+    expect(quickActionsState.shellCacheListeners).toHaveLength(0);
     expect(assistDictation.isPending()).toBe(true);
     dispose();
-
-    assistDictation.observeNavigation(false);
-    quickActionsState.navigationReady = true;
-    quickActionsState.rootState = {
-      index: 1,
-      routes: [{ name: "Home" }, { name: "NewTaskProject" }],
-    };
-    const disposeReload = installAppShortcuts(vi.fn());
-    await flushReady();
-    expect(assistDictation.isPending()).toBe(false);
-    for (const listener of quickActionsState.assistListeners) listener();
-    expect(dispatch).toHaveBeenCalledTimes(2);
-    expect(assistDictation.isPending()).toBe(true);
-    disposeReload();
   });
 
   it("defers shortcut consumption until navigation is ready, navigates once, and skips after reload", async () => {

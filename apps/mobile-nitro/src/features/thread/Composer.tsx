@@ -205,7 +205,6 @@ import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
 import { useAssistDictation } from "../voice/assistDictation.ts";
-import { useIsFocused } from "../../lib/screenState.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
   type ComposerSendPresentation,
@@ -1164,9 +1163,8 @@ export const Composer = memo(function Composer(props: {
       showingAudioHint.current = false;
     }
   };
-  const isFocused = useIsFocused();
   useAssistDictation({
-    enabled: props.onSend !== undefined && props.run === undefined && isFocused,
+    enabled: props.onSend !== undefined && props.run === undefined && dictation.isFocused,
     canStart: dictation.isAvailable && editable,
     busy: dictation.sessionBusy,
     start: () => void startVoiceInput(),

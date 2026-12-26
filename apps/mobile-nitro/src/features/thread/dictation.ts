@@ -21,6 +21,7 @@ export type Dictation = {
   readonly state: VoiceInputState;
   readonly isAvailable: boolean;
   readonly sessionBusy: boolean;
+  readonly isFocused: boolean;
   readonly rawAudio: boolean;
   readonly levels: ReadonlyArray<number>;
   readonly start: () => void;
@@ -68,6 +69,7 @@ export function useDictation(draft: VoiceInputTarget & { readonly disabled: bool
     state,
     isAvailable,
     sessionBusy: global.isBusy,
+    isFocused,
     rawAudio: isOwner && global.rawAudio,
     levels: isOwner ? global.levels : EMPTY_LEVELS,
     start: () => {

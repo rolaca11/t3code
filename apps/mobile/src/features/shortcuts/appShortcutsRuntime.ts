@@ -18,6 +18,7 @@ import {
   type RecentThreadShortcut,
 } from "../../persistence/imperative";
 import { appAtomRegistry } from "../../state/atom-registry";
+import { shellCachesReadAtom } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
 import {
   dispatchHardwareKeyboardCommand,
@@ -198,20 +199,34 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   }
 
   let stopWaitingForNewTask: (() => void) | null = null;
+  const stopWaiting = () => {
+    stopWaitingForNewTask?.();
+    stopWaitingForNewTask = null;
+  };
+  // New task picks the default project from preferences and cached projects, which can both trail navigation readiness.
   const startNewTask = () => {
-    if (!assistDictation.isPending() || isNewTaskRoute(rootNavigationRef.getRootState())) return;
-    if (dispatchHardwareKeyboardCommand("newTask") || stopWaitingForNewTask) return;
-    // The workspace layout registers New task once preferences load, which can trail navigation readiness.
-    stopWaitingForNewTask = subscribeToHardwareKeyboardCommandRegistrations(() => {
-      if (!getRegisteredHardwareKeyboardCommands().has("newTask")) return;
-      stopWaitingForNewTask?.();
-      stopWaitingForNewTask = null;
-      startNewTask();
-    });
+    if (!assistDictation.isFresh() || isNewTaskRoute(rootNavigationRef.getRootState())) {
+      return stopWaiting();
+    }
+    const ready =
+      getRegisteredHardwareKeyboardCommands().has("newTask") &&
+      appAtomRegistry.get(shellCachesReadAtom);
+    if (ready) {
+      stopWaiting();
+      dispatchHardwareKeyboardCommand("newTask");
+      return;
+    }
+    if (stopWaitingForNewTask) return;
+    const stopRegistrations = subscribeToHardwareKeyboardCommandRegistrations(startNewTask);
+    const stopCaches = appAtomRegistry.subscribe(shellCachesReadAtom, startNewTask);
+    stopWaitingForNewTask = () => {
+      stopRegistrations();
+      stopCaches();
+    };
   };
   const openAssist = () => {
     if (disposed) return;
-    assistDictation.request();
+    assistDictation.request(isNewTaskRoute(rootNavigationRef.getRootState()));
     startNewTask();
   };
   whenRootNavigationReady(() => {
@@ -253,7 +268,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     if (installedRecents === recents) installedRecents = null;
     subscription.remove();
     unsubscribeAssist();
-    stopWaitingForNewTask?.();
+    stopWaiting();
     unsubscribe();
     unsubscribeCatalog();
   };

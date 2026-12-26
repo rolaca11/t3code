@@ -8,50 +8,51 @@ describe("assist dictation request", () => {
   it("starts one dictation per gesture", () => {
     const request = createAssistDictationRequest();
     expect(request.claim(READY)).toBe(false);
-    request.request();
-    request.request();
+    request.request(false);
+    request.request(false);
     expect(request.claim(READY)).toBe(true);
     expect(request.claim(READY)).toBe(false);
   });
 
-  it.each<[string, Partial<AssistDictationReadiness>]>([
-    ["the app is not active", { appActive: false }],
-    ["voice input is not ready", { canStart: false }],
-  ])("waits while %s", (_, blocked) => {
+  it("waits while the app is not active", () => {
     const request = createAssistDictationRequest();
-    request.request();
-    expect(request.claim({ ...READY, ...blocked })).toBe(false);
+    request.request(false);
+    expect(request.claim({ ...READY, appActive: false })).toBe(false);
     expect(request.claim(READY)).toBe(true);
   });
 
   it("expires ten seconds after the latest gesture", () => {
     let time = 0;
     const request = createAssistDictationRequest(() => time);
-    request.request();
+    request.request(false);
     time = 8_000;
-    request.request();
+    request.request(false);
     time = 18_000;
     expect(request.claim({ ...READY, canStart: false })).toBe(false);
-    expect(request.isPending()).toBe(true);
+    expect(request.isFresh()).toBe(true);
     time = 18_001;
-    expect(request.claim(READY)).toBe(false);
+    expect(request.isFresh()).toBe(false);
     expect(request.isPending()).toBe(false);
   });
 
   it("leaves a running dictation alone and drops the request", () => {
     const request = createAssistDictationRequest();
-    request.request();
+    request.request(false);
     expect(request.claim({ ...READY, busy: true })).toBe(false);
     expect(request.claim(READY)).toBe(false);
   });
 
-  it("drops the request once navigation leaves the new-thread screens", () => {
+  it("drops the request only after leaving a new-thread screen it reached", () => {
     const request = createAssistDictationRequest();
-    request.request();
+    request.request(false);
+    request.observeNavigation(false);
     request.observeNavigation(true);
     expect(request.isPending()).toBe(true);
     request.observeNavigation(false);
-    request.observeNavigation(true);
+    expect(request.isPending()).toBe(false);
+
+    request.request(true);
+    request.observeNavigation(false);
     expect(request.claim(READY)).toBe(false);
   });
 });

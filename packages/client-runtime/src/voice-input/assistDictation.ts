@@ -9,20 +9,28 @@ const ASSIST_DICTATION_LIFETIME_MS = 10_000;
 export function createAssistDictationRequest(now: () => number = Date.now) {
   let pending = false;
   let requestedAt = 0;
+  // Routes shown on the way to a new thread must not drop the request before it gets there.
+  let reachedNewThread = false;
   const listeners = new Set<() => void>();
   const set = (next: boolean) => {
     if (pending === next) return;
     pending = next;
     for (const listener of listeners) listener();
   };
+  const isFresh = (): boolean => {
+    if (pending && now() - requestedAt > ASSIST_DICTATION_LIFETIME_MS) set(false);
+    return pending;
+  };
   return {
     // Only Android's assistant gesture may call this: links, shortcuts and notifications must
     // never be able to open the microphone.
-    request: () => {
+    request: (onNewThread: boolean) => {
       requestedAt = now();
+      reachedNewThread = onNewThread;
       set(true);
     },
     isPending: () => pending,
+    isFresh,
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => {
@@ -30,11 +38,12 @@ export function createAssistDictationRequest(now: () => number = Date.now) {
       };
     },
     observeNavigation(onNewThread: boolean): void {
-      if (!onNewThread) set(false);
+      if (onNewThread) reachedNewThread = true;
+      else if (reachedNewThread) set(false);
     },
     claim(readiness: AssistDictationReadiness): boolean {
-      if (!pending) return false;
-      if (readiness.busy || now() - requestedAt > ASSIST_DICTATION_LIFETIME_MS) {
+      if (!isFresh()) return false;
+      if (readiness.busy) {
         set(false);
         return false;
       }

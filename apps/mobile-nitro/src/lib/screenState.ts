@@ -43,7 +43,3 @@ export function useIsFocused(): boolean {
 export function useAppForeground(): boolean {
   return useSyncExternalStore(onAppStateChange, () => currentAppState() !== "background");
 }
-
-export function useAppActive(): boolean {
-  return useSyncExternalStore(onAppStateChange, () => currentAppState() === "active");
-}
