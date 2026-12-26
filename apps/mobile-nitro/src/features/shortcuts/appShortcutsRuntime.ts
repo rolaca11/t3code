@@ -73,7 +73,7 @@ const activeThreadShortcutAtom = Atom.make((get): RecentThreadShortcut | null =>
   ),
 );
 
-const isNewChatRoute = (name: string | null) => name === "NewChat" || name === "NewChatProject";
+const isNewChatRoute = (name: string | null) => name?.startsWith("NewChat") === true;
 
 function openAssist(): void {
   const onNewChat = isNewChatRoute(appAtomRegistry.get(activeNavigationRouteAtom).name);

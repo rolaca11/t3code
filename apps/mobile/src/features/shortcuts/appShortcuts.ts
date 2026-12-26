@@ -59,7 +59,7 @@ export function activeThreadRef(state: NavigationState): ScopedThreadRef | null 
 
 export function isNewTaskRoute(state: NavigationState | undefined): boolean {
   const route = state?.routes[state.index];
-  return route?.name === "NewTaskProject" || isDraftThreadRoute(route);
+  return route?.name.startsWith("NewTask") === true || isDraftThreadRoute(route);
 }
 
 function threadShortcutLabel(thread: RecentThreadShortcut, m: M): string {

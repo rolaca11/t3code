@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import { createAssistDictationRequest } from "@t3tools/client-runtime/voice-input";
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
@@ -11,6 +12,7 @@ export function useAssistDictation(input: {
   readonly busy: boolean;
   readonly start: () => void;
 }): void {
+  const navigation = useNavigation();
   const pending = useSyncExternalStore(assistDictation.subscribe, assistDictation.isPending);
   const start = useEffectEvent(input.start);
   const { enabled, canStart, busy } = input;
@@ -18,9 +20,16 @@ export function useAssistDictation(input: {
   useEffect(() => {
     if (!pending || !enabled) return;
     const claim = () => {
+      if (!navigation.isFocused()) return;
       if (assistDictation.claim({ appActive: isAppActive(), canStart, busy })) start();
     };
     claim();
-    if (assistDictation.isPending()) return subscribeAppState(claim);
-  }, [pending, enabled, canStart, busy]);
+    if (!assistDictation.isPending()) return;
+    const stopAppState = subscribeAppState(claim);
+    const stopFocus = navigation.addListener("focus", claim);
+    return () => {
+      stopAppState();
+      stopFocus();
+    };
+  }, [navigation, pending, enabled, canStart, busy]);
 }

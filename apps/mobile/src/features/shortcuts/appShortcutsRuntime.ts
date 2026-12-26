@@ -34,6 +34,9 @@ import {
   withRecentThreadShortcut,
 } from "./appShortcuts";
 
+// Matches the splash screen's limit on the same cached shell reads.
+const CACHED_PROJECTS_WAIT_MS = 1_500;
+
 export interface RecentThreadShortcutsDependencies {
   readonly load: () => Promise<ReadonlyArray<RecentThreadShortcut>>;
   readonly save: (recents: ReadonlyArray<RecentThreadShortcut>) => Promise<void>;
@@ -119,6 +122,12 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
 }
 
 let installedRecents: ReturnType<typeof createRecentThreadShortcuts> | null = null;
+let openAssistLaunch: (() => void) | null = null;
+
+/** A new activity in a live process mounts a new container without reinstalling app services. */
+export function consumeAssistLaunchOnNavigationReady(): void {
+  openAssistLaunch?.();
+}
 
 export function republishAppShortcuts(): void {
   installedRecents?.republish();
@@ -199,6 +208,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   }
 
   let stopWaitingForNewTask: (() => void) | null = null;
+  let cachedProjectsWaitEnded = false;
   const stopWaiting = () => {
     stopWaitingForNewTask?.();
     stopWaitingForNewTask = null;
@@ -210,7 +220,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     }
     const ready =
       getRegisteredHardwareKeyboardCommands().has("newTask") &&
-      appAtomRegistry.get(shellCachesReadAtom);
+      (cachedProjectsWaitEnded || appAtomRegistry.get(shellCachesReadAtom));
     if (ready) {
       stopWaiting();
       dispatchHardwareKeyboardCommand("newTask");
@@ -219,7 +229,12 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     if (stopWaitingForNewTask) return;
     const stopRegistrations = subscribeToHardwareKeyboardCommandRegistrations(startNewTask);
     const stopCaches = appAtomRegistry.subscribe(shellCachesReadAtom, startNewTask);
+    const limit = setTimeout(() => {
+      cachedProjectsWaitEnded = true;
+      startNewTask();
+    }, CACHED_PROJECTS_WAIT_MS);
     stopWaitingForNewTask = () => {
+      clearTimeout(limit);
       stopRegistrations();
       stopCaches();
     };
@@ -229,17 +244,17 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     assistDictation.request(isNewTaskRoute(rootNavigationRef.getRootState()));
     startNewTask();
   };
-  whenRootNavigationReady(() => {
-    if (disposed) return;
+  const openLaunch = () => {
     void consumeAndroidAssistLaunch().then(
       (launched) => {
-        if (launched && !initialNavigationSuperseded) openAssist();
+        if (launched) openAssist();
       },
       (error: unknown) => {
         console.warn("[app-shortcuts] failed to consume launch assist intent", error);
       },
     );
-  });
+  };
+  openAssistLaunch = openLaunch;
   const unsubscribeAssist = addAndroidAssistListener(() => {
     initialNavigationSuperseded = true;
     whenRootNavigationReady(openAssist);
@@ -266,6 +281,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   return () => {
     disposed = true;
     if (installedRecents === recents) installedRecents = null;
+    if (openAssistLaunch === openLaunch) openAssistLaunch = null;
     subscription.remove();
     unsubscribeAssist();
     stopWaiting();

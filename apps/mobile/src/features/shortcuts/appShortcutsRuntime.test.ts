@@ -35,6 +35,7 @@ vi.mock("expo-quick-actions", () => ({
   setItems: vi.fn(() => Promise.resolve()),
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
+vi.mock("@react-navigation/native", () => ({ useNavigation: vi.fn() }));
 vi.mock("../../lib/rootNavigation", () => ({
   rootNavigationRef: { getRootState: () => quickActionsState.rootState },
   whenRootNavigationReady: (callback: () => void) => {
@@ -110,7 +111,11 @@ vi.mock("./appShortcuts", async () => {
 
 import type { RecentThreadShortcut } from "../../persistence/imperative";
 import { assistDictation } from "../voice-input/assistDictation";
-import { createRecentThreadShortcuts, installAppShortcuts } from "./appShortcutsRuntime";
+import {
+  consumeAssistLaunchOnNavigationReady,
+  createRecentThreadShortcuts,
+  installAppShortcuts,
+} from "./appShortcutsRuntime";
 
 const thread = (threadId: string, title = threadId): RecentThreadShortcut => ({
   environmentId: "env",
@@ -163,7 +168,7 @@ describe("installAppShortcuts", () => {
     quickActionsState.registrationListeners.length = 0;
     quickActionsState.shellCachesRead = false;
     quickActionsState.shellCacheListeners.length = 0;
-    assistDictation.observeNavigation(false);
+    assistDictation.claim({ appActive: true, canStart: true, busy: false });
   });
 
   it("waits for the New task command and cached projects before starting New task once", async () => {
@@ -171,6 +176,7 @@ describe("installAppShortcuts", () => {
     const dispatch = quickActionsState.dispatchKeyboardCommand;
     dispatch.mockReturnValue(true);
     const dispose = installAppShortcuts(vi.fn());
+    consumeAssistLaunchOnNavigationReady();
     await flushReady();
     quickActionsState.navigationReady = true;
     for (const listener of quickActionsState.assistListeners) listener();
@@ -186,6 +192,22 @@ describe("installAppShortcuts", () => {
     expect(quickActionsState.shellCacheListeners).toHaveLength(0);
     expect(assistDictation.isPending()).toBe(true);
     dispose();
+  });
+
+  it("starts New task without cached projects when they never finish loading", () => {
+    vi.useFakeTimers();
+    try {
+      quickActionsState.navigationReady = true;
+      quickActionsState.newTaskRegistered = true;
+      const dispose = installAppShortcuts(vi.fn());
+      for (const listener of quickActionsState.assistListeners) listener();
+      expect(quickActionsState.dispatchKeyboardCommand).not.toHaveBeenCalled();
+      vi.runAllTimers();
+      expect(quickActionsState.dispatchKeyboardCommand).toHaveBeenCalledExactlyOnceWith("newTask");
+      dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("defers shortcut consumption until navigation is ready, navigates once, and skips after reload", async () => {

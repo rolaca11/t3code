@@ -44,6 +44,7 @@ import {
   setAgentNotificationPathname,
 } from "./features/agent-awareness/notificationNavigation";
 import {
+  consumeAssistLaunchOnNavigationReady,
   installAppShortcuts,
   republishAppShortcuts,
   recordAppShortcutNavigationState,
@@ -250,6 +251,7 @@ function handleNavigationReady(): void {
     // Expo caches a tap even when the URL event arrives before navigation mounts.
     const path = takeCachedAndroidNotificationPath(Linking);
     if (path) linkToAppPath(path);
+    consumeAssistLaunchOnNavigationReady();
   }
 }
 
