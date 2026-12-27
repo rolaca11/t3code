@@ -1,6 +1,7 @@
 package expo.modules.t3nativecontrols
 
 import android.app.UiModeManager
+import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -43,6 +44,8 @@ class T3NativeControlsModule : Module() {
     }
 
     AsyncFunction("consumeLaunchIntent", ::consumeLaunchIntent).runOnQueue(Queues.MAIN)
+
+    Function("holdsAssistantRole", ::holdsAssistantRole)
 
     Events("onAssist")
 
@@ -166,6 +169,11 @@ class T3NativeControlsModule : Module() {
 
   private fun decompressText(data: ByteArray): String =
     GZIPInputStream(data.inputStream()).bufferedReader().use { it.readText() }
+
+  private fun holdsAssistantRole(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+      appContext.reactContext?.getSystemService(RoleManager::class.java)
+        ?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
 
   // Clears a consumed cold-start navigation intent so an in-process JS reload
   // (such as an expo-updates background restart) or activity recreation cannot reopen the same thread.

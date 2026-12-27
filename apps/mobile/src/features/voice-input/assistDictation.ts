@@ -2,8 +2,9 @@ import { createAssistDictationRequest } from "@t3tools/client-runtime/voice-inpu
 import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
 
 import { isAppActive, subscribeAppState } from "../../lib/appState";
+import { holdsAndroidAssistantRole } from "../../native/androidLaunchIntent";
 
-export const assistDictation = createAssistDictationRequest();
+export const assistDictation = createAssistDictationRequest(holdsAndroidAssistantRole);
 
 export function useAssistDictation(input: {
   readonly enabled: boolean;

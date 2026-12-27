@@ -6,7 +6,12 @@ export interface AssistDictationReadiness {
 
 const ASSIST_DICTATION_LIFETIME_MS = 10_000;
 
-export function createAssistDictationRequest(now: () => number = Date.now) {
+export function createAssistDictationRequest(
+  // Any app can send Android's assist intent, so it may open the microphone only while the user has
+  // chosen this app as their assistant.
+  holdsAssistantRole: () => boolean,
+  now: () => number = Date.now,
+) {
   let pending = false;
   let requestedAt = 0;
   // Routes shown on the way to a new thread must not drop the request before it gets there.
@@ -49,7 +54,7 @@ export function createAssistDictationRequest(now: () => number = Date.now) {
       }
       if (!readiness.appActive || !readiness.canStart) return false;
       set(false);
-      return true;
+      return holdsAssistantRole();
     },
   };
 }

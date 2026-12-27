@@ -6,7 +6,7 @@ const READY: AssistDictationReadiness = { appActive: true, canStart: true, busy:
 
 describe("assist dictation request", () => {
   it("starts one dictation per gesture", () => {
-    const request = createAssistDictationRequest();
+    const request = createAssistDictationRequest(() => true);
     expect(request.claim(READY)).toBe(false);
     request.request(false);
     request.request(false);
@@ -14,8 +14,19 @@ describe("assist dictation request", () => {
     expect(request.claim(READY)).toBe(false);
   });
 
+  it("never starts dictation while another app is the assistant", () => {
+    let assistant = false;
+    const request = createAssistDictationRequest(() => assistant);
+    request.request(false);
+    expect(request.claim(READY)).toBe(false);
+    assistant = true;
+    expect(request.claim(READY)).toBe(false);
+    request.request(false);
+    expect(request.claim(READY)).toBe(true);
+  });
+
   it("waits while the app is not active", () => {
-    const request = createAssistDictationRequest();
+    const request = createAssistDictationRequest(() => true);
     request.request(false);
     expect(request.claim({ ...READY, appActive: false })).toBe(false);
     expect(request.claim(READY)).toBe(true);
@@ -23,7 +34,10 @@ describe("assist dictation request", () => {
 
   it("expires ten seconds after the latest gesture", () => {
     let time = 0;
-    const request = createAssistDictationRequest(() => time);
+    const request = createAssistDictationRequest(
+      () => true,
+      () => time,
+    );
     request.request(false);
     time = 8_000;
     request.request(false);
@@ -36,14 +50,14 @@ describe("assist dictation request", () => {
   });
 
   it("leaves a running dictation alone and drops the request", () => {
-    const request = createAssistDictationRequest();
+    const request = createAssistDictationRequest(() => true);
     request.request(false);
     expect(request.claim({ ...READY, busy: true })).toBe(false);
     expect(request.claim(READY)).toBe(false);
   });
 
   it("drops the request only after leaving a new-thread screen it reached", () => {
-    const request = createAssistDictationRequest();
+    const request = createAssistDictationRequest(() => true);
     request.request(false);
     request.observeNavigation(false);
     request.observeNavigation(true);

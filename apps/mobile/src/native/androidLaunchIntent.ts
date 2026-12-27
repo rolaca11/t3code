@@ -5,6 +5,7 @@ interface AndroidLaunchIntentControls {
   consumeLaunchIntent?(
     kind: "url" | "shortcut" | "notification" | "assist",
   ): Promise<boolean> | boolean;
+  holdsAssistantRole?(): boolean;
   addListener?(event: "onAssist", listener: () => void): { remove(): void };
 }
 
@@ -39,4 +40,8 @@ export async function consumeAndroidAssistLaunch(): Promise<boolean> {
 export function addAndroidAssistListener(listener: () => void): () => void {
   const subscription = assistNative?.addListener?.("onAssist", listener);
   return () => subscription?.remove();
+}
+
+export function holdsAndroidAssistantRole(): boolean {
+  return native?.holdsAssistantRole?.() === true;
 }

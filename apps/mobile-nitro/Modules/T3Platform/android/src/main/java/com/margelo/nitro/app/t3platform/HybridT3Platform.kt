@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.Application
 import android.app.PendingIntent
+import android.app.role.RoleManager
 import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -628,6 +629,11 @@ class HybridT3Platform : HybridT3PlatformSpec() {
   override fun setAssistListener(listener: Callback<() -> Unit>?) {
     T3AndroidAssistStore.setListener(listener)
   }
+
+  override fun holdsAssistantRole(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+      AndroidHost.context.getSystemService(RoleManager::class.java)
+        ?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
 
   // Android has no App Intents catalog; widget actions still reach JS through the listener.
   override fun setIntentCatalog(json: String) {}

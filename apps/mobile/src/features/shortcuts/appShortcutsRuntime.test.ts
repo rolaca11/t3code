@@ -48,6 +48,7 @@ vi.mock("../../lib/rootNavigation", () => ({
 vi.mock("../../native/androidLaunchIntent", () => ({
   consumeAndroidLaunchIntent: () => quickActionsState.consumeLaunchIntent(),
   consumeAndroidAssistLaunch: () => quickActionsState.consumeAssistLaunch(),
+  holdsAndroidAssistantRole: () => true,
   addAndroidAssistListener: (listener: () => void) => {
     quickActionsState.assistListeners.push(listener);
     return () => {
