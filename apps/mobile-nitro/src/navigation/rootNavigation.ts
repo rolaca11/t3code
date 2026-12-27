@@ -240,11 +240,18 @@ export function toggleActiveInspector(): boolean {
   return true;
 }
 
+const newChatTab = (): keyof TabRoutes => (hasTab("Chats") ? "Chats" : "SettingsTab");
+
 /** Navigates to NewChat using the already-prepared `newChatDraftAtom`. */
 export function openNewChatWithDraft(): void {
   if (container === null || !container.isReady()) return;
-  const targetTab: keyof TabRoutes = hasTab("Chats") ? "Chats" : "SettingsTab";
-  showDetailInTab(targetTab, { name: "NewChat" }, [], (route) => route.name === "NewChat");
+  showDetailInTab(newChatTab(), { name: "NewChat" }, [], (route) => route.name === "NewChat");
+}
+
+/** Whether the tab that shows NewChat kept another screen, such as one with unsaved edits. */
+export function newChatWasRefused(): boolean {
+  const stack = stackOf(newChatTab());
+  return stack !== undefined && topOf(stack)?.name !== "NewChat";
 }
 
 /** Opens a scheduled task in Settings, with the ScheduledTasks list underneath it. */

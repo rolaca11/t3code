@@ -5,6 +5,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { parseAppLink } from "../../navigation/appLinks.ts";
 import {
   activeNavigationRouteAtom,
+  newChatWasRefused,
   openAppLink,
   whenRootNavigationReady,
 } from "../../navigation/rootNavigation.ts";
@@ -78,7 +79,10 @@ const isNewChatRoute = (name: string | null) => name?.startsWith("NewChat") === 
 function openAssist(): void {
   const onNewChat = isNewChatRoute(appAtomRegistry.get(activeNavigationRouteAtom).name);
   assistDictation.request(onNewChat);
-  if (!onNewChat) openAppLink({ kind: "new-chat" });
+  if (onNewChat) return;
+  openAppLink({ kind: "new-chat" });
+  // A chat opened by hand later must not inherit the request.
+  if (newChatWasRefused()) assistDictation.cancel();
 }
 
 /**

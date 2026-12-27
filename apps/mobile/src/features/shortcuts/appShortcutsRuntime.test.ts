@@ -168,7 +168,7 @@ describe("installAppShortcuts", () => {
     quickActionsState.registrationListeners.length = 0;
     quickActionsState.shellCachesRead = false;
     quickActionsState.shellCacheListeners.length = 0;
-    assistDictation.claim({ appActive: true, canStart: true, busy: false });
+    assistDictation.cancel();
   });
 
   it("waits for the New task command and cached projects before starting New task once", async () => {
