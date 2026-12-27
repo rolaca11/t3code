@@ -174,7 +174,10 @@ describe("installAppShortcuts", () => {
   it("waits for the New task command and cached projects before starting New task once", async () => {
     quickActionsState.consumeAssistLaunch.mockResolvedValue(true);
     const dispatch = quickActionsState.dispatchKeyboardCommand;
-    dispatch.mockReturnValue(true);
+    dispatch.mockImplementation(() => {
+      quickActionsState.rootState = { index: 0, routes: [{ name: "NewTaskProject" }] };
+      return true;
+    });
     const dispose = installAppShortcuts(vi.fn());
     consumeAssistLaunchOnNavigationReady();
     await flushReady();
@@ -194,7 +197,7 @@ describe("installAppShortcuts", () => {
     dispose();
   });
 
-  it("starts New task without cached projects when they never finish loading", () => {
+  it("starts New task when cached projects never load, and drops dictation if no draft opens", () => {
     vi.useFakeTimers();
     try {
       quickActionsState.navigationReady = true;
@@ -203,8 +206,10 @@ describe("installAppShortcuts", () => {
       for (const listener of quickActionsState.assistListeners) listener();
       vi.advanceTimersByTime(1_499);
       expect(quickActionsState.dispatchKeyboardCommand).not.toHaveBeenCalled();
+      expect(assistDictation.isPending()).toBe(true);
       vi.advanceTimersByTime(1);
       expect(quickActionsState.dispatchKeyboardCommand).toHaveBeenCalledExactlyOnceWith("newTask");
+      expect(assistDictation.isPending()).toBe(false);
       dispose();
     } finally {
       vi.useRealTimers();

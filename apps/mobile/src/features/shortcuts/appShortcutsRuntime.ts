@@ -224,6 +224,8 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     if (ready) {
       stopWaiting();
       dispatchHardwareKeyboardCommand("newTask");
+      // A screen can refuse to close. A draft opened by hand later must not inherit the request.
+      if (!isNewTaskRoute(rootNavigationRef.getRootState())) assistDictation.cancel();
       return;
     }
     if (stopWaitingForNewTask) return;

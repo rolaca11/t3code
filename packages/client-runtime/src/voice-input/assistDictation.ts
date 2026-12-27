@@ -34,6 +34,7 @@ export function createAssistDictationRequest(
       reachedNewThread = onNewThread;
       set(true);
     },
+    cancel: () => set(false),
     isPending: () => pending,
     isFresh,
     subscribe(listener: () => void): () => void {
@@ -54,7 +55,11 @@ export function createAssistDictationRequest(
       }
       if (!readiness.appActive || !readiness.canStart) return false;
       set(false);
-      return holdsAssistantRole();
+      try {
+        return holdsAssistantRole();
+      } catch {
+        return false;
+      }
     },
   };
 }

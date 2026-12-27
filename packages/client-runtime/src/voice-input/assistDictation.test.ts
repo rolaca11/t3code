@@ -14,15 +14,25 @@ describe("assist dictation request", () => {
     expect(request.claim(READY)).toBe(false);
   });
 
-  it("never starts dictation while another app is the assistant", () => {
-    let assistant = false;
+  it("starts dictation only while the app is the assistant when the microphone would open", () => {
+    let assistant = true;
     const request = createAssistDictationRequest(() => assistant);
     request.request(false);
+    assistant = false;
     expect(request.claim(READY)).toBe(false);
     assistant = true;
     expect(request.claim(READY)).toBe(false);
     request.request(false);
     expect(request.claim(READY)).toBe(true);
+  });
+
+  it("does not start dictation when the assistant role cannot be read", () => {
+    const request = createAssistDictationRequest(() => {
+      throw new TypeError("holdsAssistantRole is not a function");
+    });
+    request.request(false);
+    expect(request.claim(READY)).toBe(false);
+    expect(request.isPending()).toBe(false);
   });
 
   it("waits while the app is not active", () => {

@@ -79,7 +79,7 @@ Install from the [App Store](https://apps.apple.com/us/app/t3-code-remote-claude
 
 - Store builds work with both Stable and Nightly servers. Optional Android beta APKs are under [Android beta releases](https://github.com/pingdotgg/t3code/releases?q=android-beta-).
 - If the mobile app crashes on launch, open **Settings → Diagnostics** on the next launch to copy recent startup crash reports.
-- On Android, set T3 Code as your **Digital assistant app** in **Settings → Apps → Default apps**. Your phone's assistant gesture then opens the new task screen. On Android 10 and later, it also starts dictating if voice input is set up. On Pixel phones, if holding the power button opens the power menu, set **Settings → System → Gestures → Press & hold power button** to **Digital assistant**.
+- On Android, set T3 Code as your **Digital assistant app** in **Settings → Apps → Default apps**. Your phone's assistant gesture then opens the new task screen. On Android 10 and later, it also starts [voice input](./voice-input.md) if you've set that up. On Pixel phones, if holding the power button opens the power menu, set **Settings → System → Gestures → Press & hold power button** to **Digital assistant**.
 
 ## Providers
 
