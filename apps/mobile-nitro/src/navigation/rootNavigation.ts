@@ -248,7 +248,6 @@ export function openNewChatWithDraft(): void {
   showDetailInTab(newChatTab(), { name: "NewChat" }, [], (route) => route.name === "NewChat");
 }
 
-/** Whether the tab that shows NewChat kept another screen, such as one with unsaved edits. */
 export function newChatWasRefused(): boolean {
   const stack = stackOf(newChatTab());
   return stack !== undefined && topOf(stack)?.name !== "NewChat";

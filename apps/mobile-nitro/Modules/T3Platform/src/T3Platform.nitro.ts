@@ -311,10 +311,8 @@ export declare class T3Platform extends HybridObject {
   /** Calls `listener` with the `href` of each invoked quick action / shortcut, including cold start. */
   setAppShortcutListener(listener: ((href: string) => void) | undefined): void;
 
-  /** Android: calls `listener` once per assistant gesture, including cold start. iOS: no-op. */
   setAssistListener(listener: (() => void) | undefined): void;
 
-  /** Android 10+: whether the user chose this app as their digital assistant. iOS: always false. */
   holdsAssistantRole(): boolean;
 
   /** iOS: threads, projects and tasks App Intent pickers offer, plus agent status. Android: no-op. */

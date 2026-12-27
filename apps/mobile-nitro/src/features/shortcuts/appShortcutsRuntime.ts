@@ -81,7 +81,6 @@ function openAssist(): void {
   assistDictation.request(onNewChat);
   if (onNewChat) return;
   openAppLink({ kind: "new-chat" });
-  // A chat opened by hand later must not inherit the request.
   if (newChatWasRefused()) assistDictation.cancel();
 }
 

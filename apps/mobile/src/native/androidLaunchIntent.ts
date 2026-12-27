@@ -27,7 +27,6 @@ export async function consumeAndroidLaunchIntent(
   return await native.consumeLaunchIntent(kind);
 }
 
-// Older binaries resolve an unknown kind to false and never emit onAssist.
 const assistNative =
   typeof native?.consumeLaunchIntent === "function" && typeof native.addListener === "function"
     ? native

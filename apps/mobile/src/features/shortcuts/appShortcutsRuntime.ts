@@ -34,7 +34,6 @@ import {
   withRecentThreadShortcut,
 } from "./appShortcuts";
 
-// Matches the splash screen's limit on the same cached shell reads.
 const CACHED_PROJECTS_WAIT_MS = 1_500;
 
 export interface RecentThreadShortcutsDependencies {
@@ -124,7 +123,6 @@ export function createRecentThreadShortcuts(dependencies: RecentThreadShortcutsD
 let installedRecents: ReturnType<typeof createRecentThreadShortcuts> | null = null;
 let openAssistLaunch: (() => void) | null = null;
 
-/** A new activity in a live process mounts a new container without reinstalling app services. */
 export function consumeAssistLaunchOnNavigationReady(): void {
   openAssistLaunch?.();
 }
@@ -213,7 +211,6 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     stopWaitingForNewTask?.();
     stopWaitingForNewTask = null;
   };
-  // The newTask command registers once preferences load. Cached projects, which pick the default project, can load later.
   const startNewTask = () => {
     if (!assistDictation.isFresh() || isNewTaskRoute(rootNavigationRef.getRootState())) {
       return stopWaiting();
@@ -224,7 +221,6 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     if (ready) {
       stopWaiting();
       dispatchHardwareKeyboardCommand("newTask");
-      // A screen can refuse to close. A draft opened by hand later must not inherit the request.
       if (!isNewTaskRoute(rootNavigationRef.getRootState())) assistDictation.cancel();
       return;
     }
