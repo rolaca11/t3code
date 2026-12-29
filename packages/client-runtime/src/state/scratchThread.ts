@@ -44,7 +44,7 @@ function isUnreachable({ connectionState, connectionError }: ScratchThreadEnviro
 
 export function resolveScratchThreadTarget<TProject extends ScratchProject>(input: {
   readonly cachesRead: boolean;
-  readonly deniesCreate: (environmentId: EnvironmentId) => boolean;
+  readonly deniesOperate: (environmentId: EnvironmentId) => boolean;
   readonly environments: ReadonlyArray<ScratchThreadEnvironment>;
   readonly serverConfigs: ReadonlyMap<
     EnvironmentId,
@@ -72,6 +72,8 @@ export function resolveScratchThreadTarget<TProject extends ScratchProject>(inpu
   let offline = false;
   for (const environment of environments) {
     const { environmentId } = environment;
+    const connected = environment.connectionState === "connected";
+    if (connected && input.deniesOperate(environmentId)) continue;
     const project = input.projects.find(
       (candidate) =>
         candidate.environmentId === environmentId &&
@@ -86,8 +88,7 @@ export function resolveScratchThreadTarget<TProject extends ScratchProject>(inpu
       offline = true;
       continue;
     }
-    if (config !== undefined && environment.connectionState === "connected") {
-      if (input.deniesCreate(environmentId)) continue;
+    if (config !== undefined && connected) {
       return { kind: "create", environmentId };
     }
     connecting = true;

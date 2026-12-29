@@ -2,39 +2,65 @@ import { expect, it } from "vite-plus/test";
 
 import { createSpeechPauseDetector } from "./speechPause.ts";
 
-const SYLLABLES = [-12, -18, -25, -14, -30, -16, -20, -13, -27, -15];
+const SYLLABLES = [-22, -18, -25, -24, -30, -16, -20, -33, -27, -25];
 
-function pausedAt(noise: number, spans: ReadonlyArray<readonly ["speech" | "quiet", number]>) {
+function pausedAt(
+  noise: number,
+  spans: ReadonlyArray<readonly ["speech" | "quiet" | "bump" | "missed", number]>,
+) {
   const heardPause = createSpeechPauseDetector();
   let durationMillis = 0;
   for (const [kind, millis] of spans) {
-    for (const end = durationMillis + millis; durationMillis < end;) {
-      const step = durationMillis / 100;
-      const level = kind === "speech" ? SYLLABLES[step % SYLLABLES.length]! : noise + (step % 3);
-      durationMillis += 100;
-      if (heardPause({ durationMillis, metering: level })) return durationMillis;
+    if (kind === "missed") durationMillis += millis;
+    else {
+      for (const end = durationMillis + millis; durationMillis < end;) {
+        const step = durationMillis / 100;
+        const metering = {
+          speech: SYLLABLES[step % SYLLABLES.length]!,
+          quiet: noise + (step % 3),
+          bump: -2,
+        }[kind];
+        durationMillis += 100;
+        if (heardPause({ durationMillis, metering })) return durationMillis;
+      }
     }
   }
   return null;
 }
 
-it.each([-160, -55, -42])("waits for two seconds of quiet with noise at %s dB", (noise) => {
+it.each([-160, -55, -42])("stops after two seconds of quiet with noise at %s dB", (noise) => {
   expect(
     pausedAt(noise, [
-      ["quiet", 3_000],
       ["speech", 12_000],
       ["quiet", 1_500],
       ["speech", 2_000],
       ["quiet", 5_000],
     ]),
-  ).toBe(20_500);
+  ).toBe(17_400);
+});
+
+it("does not take soft speech after a bump, or audio it missed, for a pause", () => {
+  expect(
+    pausedAt(-50, [
+      ["bump", 300],
+      ["speech", 12_000],
+    ]),
+  ).toBeNull();
+  expect(
+    pausedAt(-50, [
+      ["speech", 1_000],
+      ["missed", 2_100],
+      ["quiet", 1_500],
+      ["speech", 3_000],
+    ]),
+  ).toBeNull();
 });
 
 it("does not stop before anyone has spoken", () => {
-  expect(pausedAt(-50, [["quiet", 20_000]])).toBeNull();
   expect(
     pausedAt(-50, [
-      ["speech", 100],
+      ["quiet", 5_000],
+      ["bump", 100],
       ["quiet", 20_000],
     ]),
   ).toBeNull();

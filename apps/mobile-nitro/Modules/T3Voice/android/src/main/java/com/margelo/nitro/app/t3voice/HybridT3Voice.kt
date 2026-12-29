@@ -42,8 +42,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.abs
 import kotlin.math.log10
-import kotlin.math.sqrt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -202,7 +202,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
     recorder.startRecording()
 
     val thread = Thread({
-      val buffer = ByteArray(bufferSize)
+      val buffer = ByteArray(BYTES_PER_SECOND / 10)
       try {
         FileOutputStream(file).use { output ->
           while (recording.get()) {
@@ -566,17 +566,15 @@ class HybridT3Voice : HybridT3VoiceSpec() {
   private fun computeDecibels(pcm: ByteArray, length: Int): Double {
     val sampleCount = length / 2
     if (sampleCount == 0) return -160.0
-    var sumSquares = 0.0
+    var peak = 0
     var offset = 0
     while (offset + 1 < length) {
       val lo = pcm[offset].toInt() and 0xff
       val hi = pcm[offset + 1].toInt()
-      val sample = ((hi shl 8) or lo).toShort().toDouble()
-      sumSquares += sample * sample
+      peak = maxOf(peak, abs(((hi shl 8) or lo).toShort().toInt()))
       offset += 2
     }
-    val rms = sqrt(sumSquares / sampleCount) / 32768.0
-    return if (rms <= 1e-8) -160.0 else (20.0 * log10(rms)).coerceIn(-160.0, 0.0)
+    return if (peak == 0) -160.0 else 20.0 * log10(peak / 32768.0)
   }
 
   private fun portTypeFor(deviceType: Int): String? = when (deviceType) {

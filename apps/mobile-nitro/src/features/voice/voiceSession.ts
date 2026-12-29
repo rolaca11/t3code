@@ -295,6 +295,7 @@ class GlobalVoiceSession {
     const ownerKey = this.target?.ownerKey;
     return (
       ownerKey !== undefined &&
+      this.deferred?.maySend() === true &&
       this.snapshot.focusedOwners.has(ownerKey) &&
       this.target?.sendsAfterPause?.() === true &&
       this.queueSend(ownerKey)

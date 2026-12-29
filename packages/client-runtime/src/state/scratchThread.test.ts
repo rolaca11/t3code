@@ -23,7 +23,7 @@ const scratch = (environmentId: EnvironmentId) => ({
 const resolve = (input: Partial<Input>) =>
   resolveScratchThreadTarget({
     cachesRead: true,
-    deniesCreate: () => false,
+    deniesOperate: () => false,
     environments: [machine(SERVER), machine(LAPTOP)],
     serverConfigs: new Map([
       [LAPTOP, { scratchWorkspaceRoot: "/laptop" }],
@@ -88,15 +88,18 @@ describe("resolveScratchThreadTarget", () => {
     });
   });
 
-  it("skips a machine where this device may not create No project", () => {
+  it("skips a machine where this device may not start threads", () => {
     const projects = [scratch(SERVER)];
     const environments = [machine(SERVER), machine(LAPTOP, { connectionState: "connected" })];
-    const deniesCreate = (environmentId: EnvironmentId) => environmentId === LAPTOP;
-    expect(resolve({ projects, environments, deniesCreate })).toEqual({
+    const deniesOperate = (environmentId: EnvironmentId) => environmentId === LAPTOP;
+    expect(resolve({ projects, environments, deniesOperate })).toEqual({
       kind: "open",
       project: projects[0],
     });
-    expect(resolve({ environments: environments.slice(1), deniesCreate })).toEqual({
+    expect(
+      resolve({ projects: [scratch(LAPTOP), ...projects], environments, deniesOperate }),
+    ).toEqual({ kind: "open", project: projects[0] });
+    expect(resolve({ environments: environments.slice(1), deniesOperate })).toEqual({
       kind: "none",
     });
   });

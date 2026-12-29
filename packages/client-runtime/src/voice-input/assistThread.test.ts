@@ -24,6 +24,7 @@ function setup(
   const app = {
     screen: "home",
     voice: "off" as ReturnType<AssistDictation["state"]>,
+    sends: null as boolean | null,
     navigate: (run: () => void) => run(),
   };
   const creating = Promise.withResolvers<void>();
@@ -37,6 +38,9 @@ function setup(
       },
       state: () => app.voice,
       spoken: () => Promise.resolve(),
+      settleSend: (sends) => {
+        app.sends ??= sends;
+      },
       drop: () => {
         if (app.voice === "needs-draft") log.push("drop");
         app.voice = "off";
@@ -73,10 +77,11 @@ function setup(
 
 describe("assist thread", () => {
   it("records at once, then opens the No project draft, and stays in it on the next gesture", async () => {
-    const { log, thread } = setup({ kind: "open", project: "cached" });
+    const { app, log, thread } = setup({ kind: "open", project: "cached" });
     const opened = thread.open();
     expect(log).toEqual(["record"]);
     await opened;
+    expect(app.sends).toBe(true);
     await thread.open();
     expect(log).toEqual(["record", "open cached", "record"]);
   });
@@ -119,6 +124,7 @@ describe("assist thread", () => {
     expect(app.voice).toBe("needs-draft");
     await thread.open();
     expect(log).toEqual(["record", "create laptop", "open cached"]);
+    expect(app.sends).toBe(false);
   });
 
   it("opens nothing once the recording was cancelled", async () => {

@@ -61,7 +61,14 @@ export function useDictation(
   const takesDetached =
     draft.takesDetachedRecording && !draft.disabled && isFocused && global.isDetached;
   useEffect(() => {
-    if (takesDetached) globalVoiceSession.attach(draftRef.current);
+    if (!takesDetached) return;
+    const taken = draftRef.current;
+    globalVoiceSession.attach({
+      ...taken,
+      sendsAfterPause: () =>
+        draftRef.current.ownerKey === taken.ownerKey &&
+        draftRef.current.sendsAfterPause?.() === true,
+    });
   }, [takesDetached]);
 
   const isOwner = global.ownerKey === draft.ownerKey;

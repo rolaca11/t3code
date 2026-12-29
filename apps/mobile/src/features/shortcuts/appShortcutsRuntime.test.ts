@@ -135,7 +135,9 @@ describe("installAppShortcuts", () => {
     const dispose = installAppShortcuts(vi.fn());
     await Promise.resolve();
     expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(1);
+    quickActionsState.consumeAssistLaunch.mockResolvedValueOnce(true);
     for (const listener of quickActionsState.assistListeners) listener();
+    await Promise.resolve();
     expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(2);
     consumeAssistLaunchOnNavigationReady();
     await flushReady();

@@ -8,7 +8,7 @@ import type { AssistDictation } from "./assistDictation.ts";
 import { waitForAtom } from "./waitForAtom.ts";
 
 export function createAssistThread<TProject>(input: {
-  readonly dictation: Pick<AssistDictation, "begin" | "state" | "spoken" | "drop">;
+  readonly dictation: Pick<AssistDictation, "begin" | "state" | "spoken" | "settleSend" | "drop">;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly targetAtom: Atom.Atom<ScratchThreadTarget<TProject>>;
   readonly screen: () => string | undefined;
@@ -57,7 +57,7 @@ export function createAssistThread<TProject>(input: {
     const run = new AbortController();
     const { signal } = run;
     current = run;
-    if (input.showsScratchDraft()) return;
+    if (input.showsScratchDraft()) return dictation.settleSend(true);
     let startedOn = input.screen();
     let warned = false;
     const isWanted = () => {
@@ -70,6 +70,7 @@ export function createAssistThread<TProject>(input: {
     const stayHere = () => {
       search.abort();
       warned = true;
+      dictation.settleSend(false);
       startedOn = input.screen();
     };
     void Effect.runPromise(Effect.sleep("10 seconds"), { signal: search.signal })
@@ -92,7 +93,9 @@ export function createAssistThread<TProject>(input: {
     if (signal.aborted) return;
     if (project === null || !isWanted()) return dictation.drop();
     input.whenNavigable(() => {
-      if (!isWanted() || (warned && input.screen() !== startedOn)) return;
+      const moved = warned && startedOn !== undefined && input.screen() !== startedOn;
+      if (!isWanted() || moved) return;
+      dictation.settleSend(true);
       if (!input.openDraft(project)) dictation.drop();
     });
   };

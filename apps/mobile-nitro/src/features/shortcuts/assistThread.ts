@@ -36,7 +36,7 @@ const shellCachesReadAtom = Atom.make((get) => {
 const scratchThreadTargetAtom = Atom.make((get) =>
   resolveScratchThreadTarget({
     cachesRead: get(shellCachesReadAtom),
-    deniesCreate: (environmentId) =>
+    deniesOperate: (environmentId) =>
       sessionDeniesScope(
         get(environmentSession.sessionStateAtom(environmentId)),
         AuthOrchestrationOperateScope,

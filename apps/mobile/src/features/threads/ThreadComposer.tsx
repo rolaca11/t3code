@@ -85,7 +85,12 @@ import type { ComposerDocumentAttachment } from "../../lib/composerContext";
 import { useProject, useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { useEnvironmentScopeDenied } from "../../state/session";
+import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
+import {
+  environmentSession,
+  sessionHasScope,
+  useEnvironmentScopeDenied,
+} from "../../state/session";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -595,7 +600,9 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     hidden: props.hidden,
     takesDetachedRecording: props.isScratchDraft === true,
     sendAfterPause: () =>
-      hasContent || nativePasteSubmit.isPending() ? null : nativePasteSubmit.afterDictation(),
+      props.isScratchDraft !== true || hasContent || nativePasteSubmit.isPending()
+        ? null
+        : nativePasteSubmit.afterDictation(),
     onChangeDraftMessage: (text, selection) => {
       setComposerDraftText(composerDraftKey, text);
       rememberComposerDraftSelection(composerDraftKey, text, selection);
@@ -686,10 +693,18 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     () => compactEditor.rowHeight.get(),
     (height) => rowHeight?.set(height),
   );
+  const operateUnknown = useAtomValue(
+    environmentSession.sessionStateAtom(props.environmentId),
+    (session) =>
+      !sessionHasScope(session, AuthOrchestrationOperateScope) &&
+      !sessionDeniesScope(session, AuthOrchestrationOperateScope),
+  );
   const nativePasteSubmit = useSubmitAfterNativeImages({
     draftKey: composerDraftKey,
     readResetGeneration,
-    blocked: voiceInput.blocksSubmission,
+    blocked:
+      voiceInput.blocksSubmission ||
+      (operateUnknown && props.connectionState === "connected" && !props.canOperateThread),
     onPasteImages: props.onNativePasteImages,
     onSubmit: (followUp) => {
       if (canSend) void handleSend(followUp);

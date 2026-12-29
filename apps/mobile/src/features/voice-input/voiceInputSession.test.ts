@@ -150,7 +150,7 @@ describe("global voice input", () => {
     const waiting = Promise.withResolvers<void>();
     await session.start({
       ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
-      detached: { attach: waiting.resolve, mayRecord: () => true },
+      detached: { attach: waiting.resolve, mayRecord: () => true, maySend: () => false },
       waitForDraft: () => waiting.promise,
     });
     expect(recorder.record).toHaveBeenCalledOnce();
@@ -205,11 +205,15 @@ describe("global voice input", () => {
       } else {
         await session.start({
           ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
-          detached: { attach: waiting.resolve, mayRecord: () => true },
+          detached: {
+            attach: waiting.resolve,
+            mayRecord: () => true,
+            maySend: () => where !== "in another draft",
+          },
           waitForDraft: () => waiting.promise,
         });
       }
-      if (where.startsWith("in a")) attach();
+      if (where.startsWith("in ")) attach();
       await vi.advanceTimersByTimeAsync(3_000);
       expect(session.controller.currentState.phase).toBe("recording");
       await vi.advanceTimersByTimeAsync(2_000);
@@ -225,7 +229,9 @@ describe("global voice input", () => {
         await vi.advanceTimersByTimeAsync(0);
       }
       expect(session.controller.currentState.phase).toBe("idle");
-      expect(events).toEqual(where === "in a filled draft" ? ["commit"] : ["commit", "send"]);
+      expect(events).toEqual(
+        ["in a filled draft", "in another draft"].includes(where) ? ["commit"] : ["commit", "send"],
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -240,7 +246,7 @@ describe("global voice input", () => {
     });
     await session.start({
       ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
-      detached: { attach: () => {}, mayRecord: () => assistant },
+      detached: { attach: () => {}, mayRecord: () => assistant, maySend: () => false },
     });
     expect(recorder.record).not.toHaveBeenCalled();
     expect(session.controller.currentState.phase).toBe("idle");

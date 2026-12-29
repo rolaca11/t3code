@@ -142,7 +142,11 @@ import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { preferencesAtom, savePreferences } from "../../state/preferences.ts";
 import { getNativeVoice } from "../../state/voice.ts";
-import { serverEnvironment, useEnvironmentScope } from "../../state/server.ts";
+import {
+  serverEnvironment,
+  useEnvironmentScope,
+  useEnvironmentScopeDenied,
+} from "../../state/server.ts";
 import { declineForSend } from "../../state/threadRequests.ts";
 import {
   armLiveActivityForThread,
@@ -898,6 +902,7 @@ export const Composer = memo(function Composer(props: {
   );
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
   const operateDenied = connected && !canOperate;
+  const operateRefused = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
   const modelUnavailable =
     connected && isModelSelectionUnavailable(picks.config, picks.selection, picks.projectId);
   const attachments = useDraftAttachments(draftKey);
@@ -1052,6 +1057,7 @@ export const Composer = memo(function Composer(props: {
     label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
     readDraft: readDictationDraft,
     sendsAfterPause: () =>
+      props.isScratchDraft === true &&
       readDictationDraft().text.trim() === "" &&
       readDraftAttachments(draftKey).length === 0 &&
       !draftImportsPending(draftKey),
@@ -1549,13 +1555,18 @@ export const Composer = memo(function Composer(props: {
       queuedFollowUp.current = { draftKey, followUp };
     }
   };
+  const sendRefused =
+    workspaceBlocked ||
+    attachmentBlock !== null ||
+    modelUnavailable ||
+    (connected && operateRefused);
   // Cancel only the queued send so the transcript can still reach the editable draft.
   useEffect(() => {
-    if (dictation.sendQueued && sendBlocked) {
+    if (dictation.sendQueued && sendRefused) {
       queuedFollowUp.current = null;
       globalVoiceSession.cancelPendingSend(composerKey);
     }
-  }, [dictation.sendQueued, sendBlocked, composerKey]);
+  }, [dictation.sendQueued, sendRefused, composerKey]);
   const sendAfterDictation = useEffectEvent(() => {
     if (!sendOpen || sendInFlightRef.current || !attachmentsCurrent()) return;
     const queued = queuedFollowUp.current;

@@ -12,7 +12,11 @@ import {
 
 export interface DetachedVoiceTarget {
   readonly ownerKey: string;
-  readonly detached: { readonly attach: () => void; readonly mayRecord: () => boolean };
+  readonly detached: {
+    readonly attach: () => void;
+    readonly mayRecord: () => boolean;
+    readonly maySend: () => boolean;
+  };
   readonly open: () => void;
   readonly readDraft: () => VoiceDraftSnapshot;
   readonly commitDraft: () => void;
@@ -34,6 +38,7 @@ export interface AssistDictation {
   readonly begin: (open: () => void) => void;
   readonly state: () => "off" | "needs-draft" | "done";
   readonly spoken: () => Promise<void>;
+  readonly settleSend: (sends: boolean) => void;
   readonly drop: () => void;
 }
 
@@ -49,6 +54,7 @@ export function createAssistDictation(input: {
     readonly target: DetachedVoiceTarget;
     readonly waiting: AbortController;
     started: boolean;
+    sends: boolean | null;
   } | null = null;
 
   const holdsRole = () => {
@@ -100,12 +106,17 @@ export function createAssistDictation(input: {
       if (!mayRecord()) return;
       const ownerKey = `assist:${++nextRecording}`;
       const attached = Promise.withResolvers<void>();
-      const own = {
+      const own: NonNullable<typeof run> = {
         waiting: new AbortController(),
         started: false,
+        sends: null,
         target: {
           ownerKey,
-          detached: { attach: attached.resolve, mayRecord: holdsRole },
+          detached: {
+            attach: attached.resolve,
+            mayRecord: holdsRole,
+            maySend: () => own.sends === true,
+          },
           open,
           readDraft: () => ({ ownerKey, text: "", selection: { start: 0, end: 0 } }),
           commitDraft: () => {},
@@ -134,6 +145,9 @@ export function createAssistDictation(input: {
           void input.session().start(own.target);
           if (state() === "done") end();
         });
+    },
+    settleSend(sends) {
+      if (run) run.sends ??= sends;
     },
     drop() {
       if (run?.started) {

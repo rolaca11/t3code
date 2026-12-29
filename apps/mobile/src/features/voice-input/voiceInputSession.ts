@@ -321,7 +321,12 @@ export class VoiceInputSession {
 
   private queuePauseSend(): boolean {
     const { ownerKey } = this;
-    if (ownerKey === null || !this.snapshot.focusedOwners.has(ownerKey)) return false;
+    if (
+      ownerKey === null ||
+      !this.deferred?.maySend() ||
+      !this.snapshot.focusedOwners.has(ownerKey)
+    )
+      return false;
     const send = this.target?.sendAfterPause?.();
     return send ? this.queueSend(ownerKey, send) : false;
   }

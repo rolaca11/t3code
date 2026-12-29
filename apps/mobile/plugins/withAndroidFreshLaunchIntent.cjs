@@ -39,6 +39,12 @@ const LAUNCH_INTENT_METHOD = `
         .putExtra("com.t3tools.t3code.LAUNCH_INTENT_CONSUMED", true),
     )
   }
+
+  override fun onNewIntent(intent: Intent) {
+    val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+    if (intent.action == Intent.ACTION_ASSIST && !launchedFromHistory) setIntent(intent)
+    super.onNewIntent(intent)
+  }
 `;
 
 const LAUNCH_INTENT_ON_CREATE_CALL = `

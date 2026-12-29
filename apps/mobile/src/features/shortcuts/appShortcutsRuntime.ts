@@ -213,7 +213,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
   openLaunch();
   const unsubscribeAssist = addAndroidAssistListener(() => {
     initialNavigationSuperseded = true;
-    openAssist();
+    openLaunch();
   });
 
   const recents = createRecentThreadShortcuts({
