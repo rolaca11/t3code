@@ -48,12 +48,10 @@ export {
   VOICE_AUDIO_GRANT_STORAGE_KEY,
   voiceAudioGrantSavedKey,
 } from "./destination.ts";
-export {
-  createAssistDictationRequest,
-  type AssistDictationReadiness,
-  type AssistDictationRequest,
-} from "./assistDictation.ts";
+export { createAssistDictation, type DetachedVoiceTarget } from "./assistDictation.ts";
 export { createAssistThread } from "./assistThread.ts";
+export { createDeferredTranscriber } from "./deferredTranscriber.ts";
+export { waitForAtom } from "./waitForAtom.ts";
 export { openSpeechStream } from "./stream.ts";
 export {
   VoiceTranscriptionError,

@@ -8,6 +8,7 @@ import {
   activeNavigationRouteAtom,
   newChatWasRefused,
   openNewChatWithDraft,
+  whenRootNavigationReady,
 } from "../../navigation/rootNavigation.ts";
 import { environmentCatalog, environmentShell } from "../../state/environments.ts";
 import { beginScratchNewChat, newChatDraftAtom } from "../../state/newChat.ts";
@@ -56,10 +57,14 @@ export const assistThread = createAssistThread({
   targetAtom: scratchThreadTargetAtom,
   screen: () => {
     const { name, threadRef } = activeRoute();
-    return `${name}:${threadRef?.environmentId}:${threadRef?.threadId}`;
+    if (name === null) return undefined;
+    const threadId =
+      name === "NewChat" ? appAtomRegistry.get(newChatDraftAtom)?.threadId : threadRef?.threadId;
+    return `${name}:${threadRef?.environmentId}:${threadId}`;
   },
   showsScratchDraft,
   createProject: createScratchProject,
+  whenNavigable: whenRootNavigationReady,
   openDraft: (project) => {
     beginScratchNewChat(project);
     openNewChatWithDraft();

@@ -133,12 +133,9 @@ describe("installAppShortcuts", () => {
   it("opens the assistant thread for a launch gesture and for one while the app runs", async () => {
     quickActionsState.consumeAssistLaunch.mockResolvedValueOnce(true);
     const dispose = installAppShortcuts(vi.fn());
-    for (const listener of quickActionsState.assistListeners) listener();
-    expect(quickActionsState.openAssistThread).not.toHaveBeenCalled();
-    await flushReady();
+    await Promise.resolve();
     expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(1);
-    consumeAssistLaunchOnNavigationReady();
-    await flushReady();
+    for (const listener of quickActionsState.assistListeners) listener();
     expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(2);
     consumeAssistLaunchOnNavigationReady();
     await flushReady();

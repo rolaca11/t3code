@@ -20,8 +20,6 @@ const EMPTY_LEVELS: ReadonlyArray<number> = [];
 export type Dictation = {
   readonly state: VoiceInputState;
   readonly isAvailable: boolean;
-  readonly sessionBusy: boolean;
-  readonly isFocused: boolean;
   readonly rawAudio: boolean;
   readonly levels: ReadonlyArray<number>;
   readonly start: () => void;
@@ -41,7 +39,12 @@ export type Dictation = {
  * transcription keep running if the user navigates away (with GlobalVoiceInputControl showing
  * the floating edge pill).
  */
-export function useDictation(draft: VoiceInputTarget & { readonly disabled: boolean }): Dictation {
+export function useDictation(
+  draft: VoiceInputTarget & {
+    readonly disabled: boolean;
+    readonly takesDetachedRecording: boolean;
+  },
+): Dictation {
   const global = useGlobalVoiceInput();
   const isFocused = useIsFocused();
   const draftRef = useRef(draft);
@@ -54,6 +57,12 @@ export function useDictation(draft: VoiceInputTarget & { readonly disabled: bool
     globalVoiceSession.setOwnerFocused(draft.ownerKey, true);
     return () => globalVoiceSession.setOwnerFocused(draft.ownerKey, false);
   }, [draft.ownerKey, isFocused]);
+
+  const takesDetached =
+    draft.takesDetachedRecording && !draft.disabled && isFocused && global.isDetached;
+  useEffect(() => {
+    if (takesDetached) globalVoiceSession.attach(draftRef.current);
+  }, [takesDetached]);
 
   const isOwner = global.ownerKey === draft.ownerKey;
   const state = isOwner ? global.state : IDLE_STATE;
@@ -68,8 +77,6 @@ export function useDictation(draft: VoiceInputTarget & { readonly disabled: bool
   return {
     state,
     isAvailable,
-    sessionBusy: global.isBusy,
-    isFocused,
     rawAudio: isOwner && global.rawAudio,
     levels: isOwner ? global.levels : EMPTY_LEVELS,
     start: () => {

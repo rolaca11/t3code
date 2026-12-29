@@ -10,6 +10,7 @@ import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
 } from "@t3tools/contracts/speech";
 import {
+  createDeferredTranscriber,
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,
   getCloudSpeechModels,
@@ -19,6 +20,8 @@ import {
   prewarmEnvironmentSpeech,
   transcribeEnvironmentPcm,
   VoiceTranscriptionError,
+  waitForAtom,
+  type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -26,6 +29,7 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { voiceM4aMode, effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -48,6 +52,10 @@ export const voiceGrantAtom = Atom.make((get) => {
   if (chosen !== undefined) return chosen;
   return AsyncResult.getOrElse(get(storedGrant), () => null);
 });
+
+export const voiceGrantReadyAtom = Atom.make(
+  (get) => get(choice) !== undefined || !AsyncResult.isInitial(get(storedGrant)),
+);
 
 let choiceRevision = 0;
 
@@ -273,23 +281,42 @@ export const voiceSpeechBenchmarksAtom = Atom.family((id: EnvironmentId) =>
   speechAtom(id, (prepared) => getEnvironmentSpeechModels(prepared, true)),
 );
 
+function grantConnection({ destination }: VoiceGrant) {
+  const cloud = destination.kind === "cloud" ? destination : undefined;
+  const connectionAtom = (cloud ? cloudVoiceConnectionAtom : voiceConnectionAtom)(
+    destination.environmentId,
+  );
+  return { cloud, connectionAtom };
+}
+
+function grantTranscriber(
+  registry: AtomRegistry.AtomRegistry,
+  grant: VoiceGrant,
+  connection: PreparedConnection,
+) {
+  const { cloud, connectionAtom } = grantConnection(grant);
+  return environmentTranscriber(
+    connection,
+    () => registry.get(voiceGrantAtom) === grant && registry.get(connectionAtom) === connection,
+    cloud,
+  );
+}
+
+export function createDeferredGrantTranscriber(
+  registry: AtomRegistry.AtomRegistry,
+  grant: VoiceGrant,
+): VoiceTranscriber {
+  const { connectionAtom } = grantConnection(grant);
+  return createDeferredTranscriber(async ({ signal }) => {
+    const connection = await waitForAtom(registry, connectionAtom, Predicate.isNotNull, signal);
+    return grantTranscriber(registry, grant, connection);
+  }, "after-recording");
+}
+
 // null selects on-device; a grant with no usable transcriber must never fall back.
 export const voiceRouteAtom = Atom.make((get) => {
   const grant = get(voiceGrantAtom);
   if (!grant) return null;
-  const cloud = grant.destination.kind === "cloud" ? grant.destination : undefined;
-  const connectionAtom = (cloud ? cloudVoiceConnectionAtom : voiceConnectionAtom)(
-    grant.destination.environmentId,
-  );
-  const connection = get(connectionAtom);
-  const registry = get.registry;
-  return {
-    transcriber:
-      connection &&
-      environmentTranscriber(
-        connection,
-        () => registry.get(voiceGrantAtom) === grant && registry.get(connectionAtom) === connection,
-        cloud,
-      ),
-  };
+  const connection = get(grantConnection(grant).connectionAtom);
+  return { transcriber: connection && grantTranscriber(get.registry, grant, connection) };
 });

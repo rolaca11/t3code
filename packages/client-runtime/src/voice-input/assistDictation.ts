@@ -1,65 +1,126 @@
-export interface AssistDictationReadiness {
-  readonly appActive: boolean;
-  readonly canStart: boolean;
-  readonly busy: boolean;
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
+import type * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+
+import {
+  voiceInputBlocksSubmission,
+  type VoiceDraftSnapshot,
+  type VoiceInputState,
+} from "./controller.ts";
+
+export interface DetachedVoiceTarget {
+  readonly ownerKey: string;
+  readonly detached: { readonly attach: () => void };
+  readonly open: () => void;
+  readonly readDraft: () => VoiceDraftSnapshot;
+  readonly commitDraft: () => void;
+  readonly waitForDraft: (signal: AbortSignal) => Promise<void>;
 }
 
-const ASSIST_DICTATION_LIFETIME_MS = 10_000;
+interface DetachedVoiceSession {
+  readonly start: (target: DetachedVoiceTarget) => Promise<void>;
+  readonly cancel: (ownerKey: string) => void;
+  readonly getSnapshot: () => {
+    readonly state: VoiceInputState;
+    readonly ownerKey: string | null;
+    readonly isDetached: boolean;
+  };
+}
 
-export function createAssistDictationRequest(
-  holdsAssistantRole: () => boolean,
-  now: () => number = Date.now,
-) {
-  let pending = false;
-  let requestedAt = 0;
-  let reachedNewThread = false;
-  const firstRequest = Promise.withResolvers<void>();
-  const listeners = new Set<() => void>();
-  const set = (next: boolean) => {
-    if (pending === next) return;
-    pending = next;
-    for (const listener of listeners) listener();
+export interface AssistDictation {
+  readonly begin: (open: () => void) => void;
+  readonly state: () => "off" | "needs-draft" | "done";
+  readonly spoken: () => Promise<void>;
+  readonly drop: () => void;
+}
+
+let nextRecording = 0;
+
+export function createAssistDictation(input: {
+  readonly registry: AtomRegistry.AtomRegistry;
+  readonly readyAtom: Atom.Atom<boolean>;
+  readonly holdsAssistantRole: () => boolean;
+  readonly session: () => DetachedVoiceSession;
+}): AssistDictation {
+  let run: {
+    readonly target: DetachedVoiceTarget;
+    readonly spoken: ReturnType<typeof Promise.withResolvers<void>>;
+    readonly waiting: AbortController;
+    started: boolean;
+  } | null = null;
+
+  const mayRecord = () => {
+    if (voiceInputBlocksSubmission(input.session().getSnapshot().state)) return false;
+    try {
+      return input.holdsAssistantRole();
+    } catch {
+      return false;
+    }
   };
-  const isFresh = (): boolean => {
-    if (pending && now() - requestedAt > ASSIST_DICTATION_LIFETIME_MS) set(false);
-    return pending;
+  const state = () => {
+    if (run === null) return "off";
+    if (!run.started) return "needs-draft";
+    const { ownerKey, isDetached } = input.session().getSnapshot();
+    return isDetached && ownerKey === run.target.ownerKey ? "needs-draft" : "done";
   };
+  const end = () => {
+    run?.waiting.abort();
+    run?.spoken.resolve();
+    run = null;
+  };
+
   return {
-    request: (onNewThread: boolean) => {
-      requestedAt = now();
-      reachedNewThread = onNewThread;
-      set(true);
-      firstRequest.resolve();
-    },
-    requested: firstRequest.promise,
-    cancel: () => set(false),
-    isPending: () => pending,
-    isFresh,
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
+    state,
+    spoken: () => run?.spoken.promise ?? Promise.resolve(),
+    begin(open) {
+      if (state() === "needs-draft") return;
+      end();
+      if (!mayRecord()) return;
+      const ownerKey = `assist:${++nextRecording}`;
+      const attached = Promise.withResolvers<void>();
+      const spoken = Promise.withResolvers<void>();
+      const own = {
+        spoken,
+        waiting: new AbortController(),
+        started: false,
+        target: {
+          ownerKey,
+          detached: { attach: attached.resolve },
+          open,
+          readDraft: () => ({ ownerKey, text: "", selection: { start: 0, end: 0 } }),
+          commitDraft: () => {},
+          waitForDraft: (signal: AbortSignal) => {
+            spoken.resolve();
+            if (signal.aborted) return Promise.resolve();
+            signal.addEventListener("abort", () => attached.resolve(), { once: true });
+            return attached.promise;
+          },
+        },
       };
+      run = own;
+      void Effect.runPromise(
+        AtomRegistry.toStream(input.registry, input.readyAtom).pipe(
+          Stream.filter(Boolean),
+          Stream.runHead,
+          Effect.timeoutOption("10 seconds"),
+          Effect.map(Option.isSome),
+        ),
+        { signal: own.waiting.signal },
+      )
+        .catch(() => false)
+        .then((ready) => {
+          if (run !== own) return;
+          if (!ready || !mayRecord()) return end();
+          own.started = true;
+          void input.session().start(own.target);
+          if (state() === "done") end();
+        });
     },
-    observeNavigation(onNewThread: boolean): void {
-      if (onNewThread) reachedNewThread = true;
-      else if (reachedNewThread) set(false);
-    },
-    claim(readiness: AssistDictationReadiness): boolean {
-      if (!isFresh()) return false;
-      if (readiness.busy) {
-        set(false);
-        return false;
-      }
-      if (!readiness.appActive || !readiness.canStart) return false;
-      set(false);
-      try {
-        return holdsAssistantRole();
-      } catch {
-        return false;
-      }
+    drop() {
+      if (run?.started && state() === "needs-draft") input.session().cancel(run.target.ownerKey);
+      end();
     },
   };
 }
-
-export type AssistDictationRequest = ReturnType<typeof createAssistDictationRequest>;

@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   VoiceInputController,
+  createDeferredTranscriber,
   resolveVoiceInputState,
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
   voiceInputBlocksSubmission,
+  type DetachedVoiceTarget,
   type PreparedVoiceTranscription,
   type VoiceDraftSnapshot,
   type VoiceRecordingHandler,
@@ -25,14 +27,20 @@ import { onAppStateChange } from "../../platform/deviceSignals.ts";
 import { whenLaunchSettled } from "../../platform/startupTrace.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
-import { dictationEnabledAtom, getNativeVoice, voiceRouteAtom } from "../../state/voice.ts";
-import { assistDictation } from "./assistDictation.ts";
+import {
+  createDeferredGrantTranscriber,
+  dictationEnabledAtom,
+  getNativeVoice,
+  voiceGrantAtom,
+  voiceRouteAtom,
+} from "../../state/voice.ts";
 import {
   type MicrophoneEntry,
   microphoneOrder,
   preferredMicrophoneInput,
   rememberMicrophones,
 } from "./microphonePriority.ts";
+import type { VoiceGrant } from "./voiceGrantStorage.ts";
 import { resolvePendingVoiceSend } from "./voiceInputPresentation.ts";
 
 const LEVEL_COUNT = 128;
@@ -127,10 +135,12 @@ const appleTranscriber: VoiceTranscriber = {
 
 export type VoiceInputTarget = {
   readonly ownerKey: string;
-  readonly label: string;
+  readonly label?: string;
   readonly readDraft: () => VoiceDraftSnapshot | null;
+  readonly waitForDraft?: DetachedVoiceTarget["waitForDraft"];
   readonly commitDraft: (text: string, selection: VoiceDraftSnapshot["selection"]) => void;
-  readonly recordingHandler: VoiceRecordingHandler | null;
+  readonly recordingHandler?: VoiceRecordingHandler | null;
+  readonly detached?: DetachedVoiceTarget["detached"];
 };
 
 export type VoiceInputSnapshot = {
@@ -143,6 +153,7 @@ export type VoiceInputSnapshot = {
   /** A send waits until the recording or transcript is in the owner's draft. */
   readonly pendingSend: { readonly ownerKey: string; readonly committed: boolean } | null;
   readonly rawAudio: boolean;
+  readonly isDetached: boolean;
 };
 
 const EMPTY_SNAPSHOT: VoiceInputSnapshot = {
@@ -154,6 +165,7 @@ const EMPTY_SNAPSHOT: VoiceInputSnapshot = {
   focusedOwners: new Set(),
   pendingSend: null,
   rawAudio: false,
+  isDetached: false,
 };
 
 function capturesAudio(phase: VoiceInputPhase): boolean {
@@ -169,6 +181,23 @@ function canStartVoice(rawAudio: boolean): boolean {
   return appAtomRegistry.get(rawAudio ? rawAudioEnabledAtom : dictationEnabledAtom);
 }
 
+function canRecordDeferred(): boolean {
+  return (
+    readPreferences().dictationEnabled &&
+    (appAtomRegistry.get(voiceGrantAtom) !== null || localSpeechKnown !== false)
+  );
+}
+
+const deferredLocalTranscriber = createDeferredTranscriber(async ({ signal }) => {
+  const available = await whenLocalSpeechKnown();
+  throwIfVoiceTranscriptionAborted(signal);
+  if (available) return appleTranscriber;
+  throw new VoiceTranscriptionError({
+    code: "unavailable",
+    ...translatableMessage(msg("Voice transcription is not available.")),
+  });
+}, "while-recording");
+
 /**
  * The app's single global voice session (matching RN's VoiceInputProvider + VoiceInputSession).
  * Lazily created on first dictation start so cold start never touches audio hardware.
@@ -176,6 +205,9 @@ function canStartVoice(rawAudio: boolean): boolean {
 class GlobalVoiceSession {
   private controller: VoiceInputController | null = null;
   private target: VoiceInputTarget | null = null;
+  private recordingKey: string | null = null;
+  private deferred = false;
+  private deferredGrant: VoiceGrant | null = null;
   private snapshot: VoiceInputSnapshot = EMPTY_SNAPSHOT;
   private readonly listeners = new Set<() => void>();
   private meteringTimer: ReturnType<typeof setInterval> | null = null;
@@ -216,14 +248,30 @@ class GlobalVoiceSession {
   }
 
   start(target: VoiceInputTarget): Promise<void> {
-    const rawAudio = target.recordingHandler !== null;
-    if (!canStartVoice(rawAudio)) return Promise.resolve();
+    const rawAudio = Boolean(target.recordingHandler);
+    const deferred = target.detached !== undefined;
+    if (!(deferred ? canRecordDeferred() : canStartVoice(rawAudio))) return Promise.resolve();
     const controller = this.ensureController();
     if (voiceInputBlocksSubmission(controller.currentState)) return Promise.resolve();
+    this.deferred = deferred;
+    if (target.ownerKey !== this.target?.ownerKey) this.recordingKey = target.ownerKey;
     this.target = target;
     this.setPendingSend(null);
     this.publish({ ...this.snapshot, rawAudio });
     return controller.start();
+  }
+
+  attach(target: VoiceInputTarget): void {
+    const detached = this.target?.detached;
+    if (!detached || !this.snapshot.isDetached) return;
+    this.target = { ...target, recordingHandler: null };
+    this.publish({
+      ...this.snapshot,
+      ownerKey: target.ownerKey,
+      label: target.label ?? null,
+      isDetached: false,
+    });
+    detached.attach();
   }
 
   stop(): void {
@@ -283,7 +331,9 @@ class GlobalVoiceSession {
   private ensureController(): VoiceInputController {
     if (this.controller !== null) return this.controller;
     this.unsubscribeRoute = appAtomRegistry.subscribe(voiceRouteAtom, () => {
-      if (!this.snapshot.rawAudio) this.controller?.cancel();
+      if (this.snapshot.rawAudio) return;
+      if (this.deferred && appAtomRegistry.get(voiceGrantAtom) === this.deferredGrant) return;
+      this.controller?.cancel();
     });
     this.unsubscribeRawAudio = appAtomRegistry.subscribe(rawAudioEnabledAtom, (enabled) => {
       const { rawAudio, state } = this.snapshot;
@@ -294,6 +344,7 @@ class GlobalVoiceSession {
     this.unsubscribeDictation = appAtomRegistry.subscribe(dictationEnabledAtom, (enabled) => {
       if (
         !enabled &&
+        !this.deferred &&
         !this.snapshot.rawAudio &&
         this.controller?.currentState.phase === "preparing"
       )
@@ -308,9 +359,15 @@ class GlobalVoiceSession {
       retryFailedRecording: true,
       recorder: this.recorder,
       recordingDurationMillis: () => getNativeVoice().sampleRecording()?.durationMillis,
-      canStart: () => canStartVoice(this.snapshot.rawAudio),
+      canStart: () => (this.deferred ? canRecordDeferred() : canStartVoice(this.snapshot.rawAudio)),
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
       getTranscriber: () => {
+        if (this.deferred) {
+          this.deferredGrant = appAtomRegistry.get(voiceGrantAtom);
+          return this.deferredGrant
+            ? createDeferredGrantTranscriber(this.deferredGrant)
+            : deferredLocalTranscriber;
+        }
         const route = appAtomRegistry.get(voiceRouteAtom);
         if (route !== null) return route.transcriber;
         return isLocalAppleSpeechAvailable() ? appleTranscriber : null;
@@ -337,7 +394,11 @@ class GlobalVoiceSession {
       },
       releaseRecording: () => getNativeVoice().releaseRecording(),
       deleteRecording: (path) => getNativeVoice().deleteRecording(path),
-      readDraft: () => this.target?.readDraft() ?? null,
+      waitForDraft: (signal) => this.target?.waitForDraft?.(signal),
+      readDraft: () => {
+        const draft = this.target?.readDraft() ?? null;
+        return draft && { ...draft, ownerKey: this.recordingKey ?? draft.ownerKey };
+      },
       commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
       onDraftCommitted: () => {
         const pending = this.snapshot.pendingSend;
@@ -374,6 +435,7 @@ class GlobalVoiceSession {
       pendingSend,
       ownerKey: this.target?.ownerKey ?? null,
       label: this.target?.label ?? null,
+      isDetached: this.target?.detached !== undefined && state.phase !== "idle",
       elapsedSeconds,
       levels,
     });
@@ -458,19 +520,37 @@ export const globalVoiceSession = new GlobalVoiceSession();
 let localSpeechAvailable = false;
 let localSpeechProbed = false;
 let localSpeechProbeGeneration = 0;
+let localSpeechKnown: boolean | null = null;
+const localSpeechNeeded = Promise.withResolvers<void>();
+const localSpeechAnswered = Promise.withResolvers<boolean>();
 const localSpeechListeners = new Set<() => void>();
+
+function answerLocalSpeech(available: boolean): void {
+  localSpeechKnown = available;
+  localSpeechAnswered.resolve(available);
+}
+
+function whenLocalSpeechKnown(): Promise<boolean> {
+  localSpeechNeeded.resolve();
+  isLocalAppleSpeechAvailable();
+  return localSpeechKnown === null
+    ? localSpeechAnswered.promise
+    : Promise.resolve(localSpeechKnown);
+}
 
 function probeLocalSpeech(): void {
   const generation = ++localSpeechProbeGeneration;
   // The Android probe binds the system speech service on the main thread, so it waits for launch.
-  void Promise.race([whenLaunchSettled(), assistDictation.requested])
+  void Promise.race([whenLaunchSettled(), localSpeechNeeded.promise])
     // Render and subscribe both ask at launch; only the newest probe reaches the service.
     .then(() =>
       generation === localSpeechProbeGeneration ? getNativeVoice().hasOnDeviceSpeech() : false,
     )
     .catch(() => false)
     .then((available) => {
-      if (generation !== localSpeechProbeGeneration || available === localSpeechAvailable) return;
+      if (generation !== localSpeechProbeGeneration) return;
+      answerLocalSpeech(available);
+      if (available === localSpeechAvailable) return;
       localSpeechAvailable = available;
       for (const listener of localSpeechListeners) listener();
     });
@@ -505,6 +585,7 @@ export function isLocalAppleSpeechAvailable(): boolean {
       } catch {
         localSpeechAvailable = false;
       }
+      answerLocalSpeech(localSpeechAvailable);
     } else probeLocalSpeech();
   }
   return localSpeechAvailable;

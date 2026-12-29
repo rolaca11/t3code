@@ -1,28 +1,28 @@
-import { createAssistDictationRequest } from "@t3tools/client-runtime/voice-input";
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { createAssistDictation } from "@t3tools/client-runtime/voice-input";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { isAppActive, subscribeAppState } from "../../lib/appState";
 import { holdsAndroidAssistantRole } from "../../native/androidLaunchIntent";
+import { appAtomRegistry } from "../../state/atom-registry";
+import { mobilePreferencesAtom } from "../../state/preferences";
+import { voiceGrantReadyAtom } from "./voiceDestination";
+import { voiceInputAtom } from "./VoiceInputProvider";
 
-export const assistDictation = createAssistDictationRequest(holdsAndroidAssistantRole);
+const appActiveAtom = Atom.make((get) => {
+  get.addFinalizer(subscribeAppState(() => get.setSelf(isAppActive())));
+  return isAppActive();
+}).pipe(Atom.withLabel("mobile:assist-app-active"));
 
-export function useAssistDictation(input: {
-  readonly enabled: boolean;
-  readonly canStart: boolean;
-  readonly busy: boolean;
-  readonly start: () => void;
-}): void {
-  const pending = useSyncExternalStore(assistDictation.subscribe, assistDictation.isPending);
-  const start = useEffectEvent(input.start);
-  const { enabled, canStart, busy } = input;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the microphone once for Android's assistant gesture when this composer can take it
-  useEffect(() => {
-    if (!pending || !enabled) return;
-    const claim = () => {
-      if (assistDictation.claim({ appActive: isAppActive(), canStart, busy })) start();
-    };
-    claim();
-    if (!assistDictation.isPending()) return;
-    return subscribeAppState(claim);
-  }, [pending, enabled, canStart, busy]);
-}
+const readyAtom = Atom.make((get) => {
+  const settingsRead =
+    AsyncResult.isSuccess(get(mobilePreferencesAtom)) && get(voiceGrantReadyAtom);
+  return get(appActiveAtom) && settingsRead;
+}).pipe(Atom.withLabel("mobile:assist-dictation-ready"));
+
+export const assistDictation = createAssistDictation({
+  registry: appAtomRegistry,
+  readyAtom,
+  holdsAssistantRole: holdsAndroidAssistantRole,
+  session: () => appAtomRegistry.get(voiceInputAtom).session,
+});

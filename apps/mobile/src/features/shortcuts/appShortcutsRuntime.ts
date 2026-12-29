@@ -19,11 +19,9 @@ import {
 } from "../../persistence/imperative";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentThreadShells } from "../../state/threads";
-import { assistDictation } from "../voice-input/assistDictation";
 import {
   activeThreadRef,
   buildShortcutActions,
-  isNewTaskRoute,
   shortcutHref,
   withRecentThreadShortcut,
 } from "./appShortcuts";
@@ -150,7 +148,6 @@ const activeThreadShortcutAtom = Atom.make((get): RecentThreadShortcut | null =>
 export function recordAppShortcutNavigationState(state: NavigationState): void {
   // Launcher shortcuts are Android-only; iOS never subscribes to thread shells.
   if (Platform.OS !== "android") return;
-  assistDictation.observeNavigation(isNewTaskRoute(state));
   const next = activeThreadRef(state);
   const current = appAtomRegistry.get(activeThreadRefAtom);
   if (next?.environmentId === current?.environmentId && next?.threadId === current?.threadId) {
@@ -213,9 +210,10 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     );
   };
   openAssistLaunch = openLaunch;
+  openLaunch();
   const unsubscribeAssist = addAndroidAssistListener(() => {
     initialNavigationSuperseded = true;
-    whenRootNavigationReady(openAssist);
+    openAssist();
   });
 
   const recents = createRecentThreadShortcuts({

@@ -67,6 +67,8 @@ export function resolveScratchThreadTarget<TProject extends ScratchProject>(inpu
       (left, right) =>
         Number(isUnreachable(left)) - Number(isUnreachable(right)) || rank(left) - rank(right),
     );
+  let connecting = false;
+  let offline = false;
   for (const environment of environments) {
     const { environmentId } = environment;
     const project = input.projects.find(
@@ -75,14 +77,17 @@ export function resolveScratchThreadTarget<TProject extends ScratchProject>(inpu
         candidate.isScratch === true &&
         candidate.archivedAt == null,
     );
-    if (project) return { kind: "open", project };
-    if (isUnreachable(environment)) continue;
+    const unreachable = isUnreachable(environment);
+    if (project) return unreachable && connecting ? { kind: "wait" } : { kind: "open", project };
     const config = input.serverConfigs.get(environmentId);
+    if (config !== undefined && config.scratchWorkspaceRoot == null) continue;
+    if (unreachable) {
+      offline = true;
+      continue;
+    }
     if (config === undefined) return { kind: "wait" };
-    if (config.scratchWorkspaceRoot == null) continue;
-    return environment.connectionState === "connected"
-      ? { kind: "create", environmentId }
-      : { kind: "wait" };
+    if (environment.connectionState === "connected") return { kind: "create", environmentId };
+    connecting = true;
   }
-  return { kind: "none" };
+  return { kind: connecting || offline ? "wait" : "none" };
 }

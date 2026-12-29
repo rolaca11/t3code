@@ -4,38 +4,65 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ScratchThreadTarget } from "../state/scratchThread.ts";
-import { createAssistDictationRequest } from "./assistDictation.ts";
+import type { AssistDictation } from "./assistDictation.ts";
 import { createAssistThread } from "./assistThread.ts";
 
 const LAPTOP = EnvironmentId.make("laptop");
 
-function setup(initial: ScratchThreadTarget<string>, options: { readonly refuses?: true } = {}) {
+function setup(
+  initial: ScratchThreadTarget<string>,
+  options: {
+    readonly refuses?: true;
+    readonly voice?: "off";
+    readonly create?: ReadonlyArray<string | null>;
+  } = {},
+) {
   const registry = AtomRegistry.make();
   const targetAtom = Atom.make(initial).pipe(Atom.keepAlive);
-  const dictation = createAssistDictationRequest(() => true);
   const log: string[] = [];
-  const app = { screen: "home" };
+  const app = {
+    screen: "home",
+    voice: "off" as ReturnType<AssistDictation["state"]>,
+    navigate: (run: () => void) => run(),
+  };
+  const creating = Promise.withResolvers<void>();
+  const created = [...(options.create ?? ["new"])];
   const thread = createAssistThread({
-    dictation,
+    dictation: {
+      begin: () => {
+        if (options.voice === "off" || app.voice === "needs-draft") return;
+        log.push("record");
+        app.voice = "needs-draft";
+      },
+      state: () => app.voice,
+      spoken: () => Promise.resolve(),
+      drop: () => {
+        if (app.voice === "needs-draft") log.push("drop");
+        app.voice = "off";
+      },
+    },
     registry,
     targetAtom,
     screen: () => app.screen,
     showsScratchDraft: () => app.screen.startsWith("draft:"),
     createProject: async (environmentId) => {
       log.push(`create ${environmentId}`);
-      return `new on ${environmentId}`;
+      creating.resolve();
+      return created.shift() ?? null;
     },
+    whenNavigable: (navigate) => app.navigate(navigate),
     openDraft: (project) => {
       log.push(`open ${project}`);
       if (options.refuses) return false;
       app.screen = `draft:${project}`;
+      app.voice = app.voice === "needs-draft" ? "done" : app.voice;
       return true;
     },
     onUnavailable: () => log.push("unavailable"),
   });
   return {
     app,
-    dictation,
+    creating: creating.promise,
     log,
     thread,
     settle: (target: ScratchThreadTarget<string>) => registry.set(targetAtom, target),
@@ -43,43 +70,63 @@ function setup(initial: ScratchThreadTarget<string>, options: { readonly refuses
 }
 
 describe("assist thread", () => {
-  it("opens the No project draft, then keeps dictating into the one on screen", async () => {
-    const { dictation, log, thread } = setup({ kind: "open", project: "cached" });
+  it("records at once, then opens the No project draft, and stays in it on the next gesture", async () => {
+    const { log, thread } = setup({ kind: "open", project: "cached" });
+    const opened = thread.open();
+    expect(log).toEqual(["record"]);
+    await opened;
     await thread.open();
-    expect(dictation.isPending()).toBe(true);
-    await thread.open();
-    expect(log).toEqual(["open cached"]);
-    expect(dictation.isPending()).toBe(true);
+    expect(log).toEqual(["record", "open cached", "record"]);
   });
 
-  it("creates the project once its machine connects, with one draft for repeated gestures", async () => {
-    const { dictation, log, settle, thread } = setup({ kind: "wait" });
-    const first = thread.open();
-    const second = thread.open();
+  it("keeps recording across screens until a machine connects, and opens one draft", async () => {
+    const { app, log, settle, thread } = setup({ kind: "wait" });
+    const gestures = [thread.open(), thread.open()];
+    app.screen = "settings";
     settle({ kind: "create", environmentId: LAPTOP });
-    await Promise.all([first, second]);
-    expect(log).toEqual(["create laptop", "open new on laptop"]);
-    expect(dictation.isPending()).toBe(true);
+    await Promise.all(gestures);
+    expect(log).toEqual(["record", "create laptop", "open new"]);
   });
 
-  it("drops the dictation when the user moves on before the draft can open", async () => {
-    const { app, dictation, log, settle, thread } = setup({ kind: "wait" });
+  it("keeps the recording when creating No project fails, and tries again", async () => {
+    const { creating, log, settle, thread } = setup(
+      { kind: "create", environmentId: LAPTOP },
+      { create: [null, "second"] },
+    );
+    const opened = thread.open();
+    await creating;
+    expect(log).toEqual(["record", "create laptop"]);
+    settle({ kind: "wait" });
+    settle({ kind: "create", environmentId: LAPTOP });
+    await opened;
+    expect(log).toEqual(["record", "create laptop", "create laptop", "open second"]);
+  });
+
+  it("opens nothing once the recording was cancelled", async () => {
+    const { app, log, settle, thread } = setup({ kind: "wait" });
+    const opened = thread.open();
+    app.voice = "done";
+    settle({ kind: "open", project: "cached" });
+    await opened;
+    expect(log).toEqual(["record"]);
+  });
+
+  it("without a recording, opens nothing after the user moved on", async () => {
+    const { app, log, settle, thread } = setup({ kind: "wait" }, { voice: "off" });
     const opened = thread.open();
     app.screen = "settings";
     settle({ kind: "open", project: "cached" });
     await opened;
     expect(log).toEqual([]);
-    expect(dictation.isPending()).toBe(false);
   });
 
-  it("drops the dictation when no draft can open", async () => {
+  it("drops the recording when no draft can open", async () => {
     const none = setup({ kind: "none" });
     await none.thread.open();
-    expect(none.log).toEqual(["unavailable"]);
-    expect(none.dictation.isPending()).toBe(false);
+    expect(none.log).toEqual(["record", "unavailable", "drop"]);
 
     const refused = setup({ kind: "open", project: "cached" }, { refuses: true });
     await refused.thread.open();
-    expect(refused.dictation.isPending()).toBe(false);
+    expect(refused.log).toEqual(["record", "open cached", "drop"]);
   });
 });

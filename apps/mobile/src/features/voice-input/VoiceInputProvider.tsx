@@ -1,4 +1,5 @@
-import { useMessages } from "gt-react-native";
+import { msg, useMessages } from "gt-react-native";
+import { translatableMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useAtomValue } from "@effect/atom-react";
 import { AudioModule, RecordingPresets, type RecordingStatus } from "expo-audio";
@@ -18,28 +19,30 @@ import {
   preferredMicrophoneInput,
   rememberMicrophones,
 } from "../../lib/microphonePriority";
-import { holdsAndroidAssistantRole } from "../../native/androidLaunchIntent";
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
 import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
 import { getNativeShowcaseScene } from "../showcase/nativeShowcaseScene";
 import {
+  createDeferredTranscriber,
   resolveVoiceInputState,
   voiceInputBlocksSubmission,
+  VoiceTranscriptionError,
+  waitForAtom,
   type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
-import { assistDictation } from "./assistDictation";
 import { createLazyVoiceRecorder } from "./lazyVoiceRecorder";
-import { createTranscriberPrewarm } from "./transcriberPrewarm";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { VoiceInputSession } from "./voiceInputSession";
 import { createVoiceRecordingPermission } from "./voiceRecordingPermission";
 import {
   cloudVoiceKeysAtom,
+  createDeferredGrantTranscriber,
   voiceGrantAtom,
   voiceRouteAtom,
   voiceSpeechStatusAtom,
 } from "./voiceDestination";
+import type { VoiceGrant } from "./voiceGrantStorage";
 import { subscribeAppActive } from "../../lib/appState";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { whenLaunchSettled } from "../../lib/launchSettled";
@@ -71,6 +74,8 @@ function keepScreenAwake(tag: string): () => void {
 export const deviceMicrophoneOrder = (saved?: ReadonlyArray<MicrophoneEntry>) =>
   microphoneOrder(saved, Platform.OS === "android" ? "android" : "ios");
 
+const localTranscriberNeeded = Promise.withResolvers<void>();
+
 /**
  * "checking" until the first availability probe settles; re-probed on foreground. The Android
  * probe binds Google's speech service, so it waits until the launch splash is gone.
@@ -82,7 +87,7 @@ export const localVoiceTranscriberAtom = makePermissionStatusAtom<
   initial: "checking",
   read: async () => {
     if (Platform.OS === "android") {
-      await Promise.race([whenLaunchSettled(), assistDictation.requested]);
+      await Promise.race([whenLaunchSettled(), localTranscriberNeeded.promise]);
     }
     return getLocalVoiceTranscriber().catch(() => null);
   },
@@ -173,21 +178,49 @@ export const voiceInputAtom = Atom.make((get) => {
       return preferredMicrophoneInput(inputs, order);
     },
   });
-  const localTranscriber = () => {
-    const transcriber = registry.get(localVoiceTranscriberAtom);
-    return transcriber === "checking" ? null : transcriber;
+  const deferredLocalTranscriber = createDeferredTranscriber(async ({ signal }) => {
+    localTranscriberNeeded.resolve();
+    const transcriber = await waitForAtom(
+      registry,
+      localVoiceTranscriberAtom,
+      (value): value is VoiceTranscriber | null => value !== "checking",
+      signal,
+    );
+    if (transcriber !== null) return transcriber;
+    throw new VoiceTranscriptionError({
+      code: "unavailable",
+      ...translatableMessage(msg("Voice transcription is not available.")),
+    });
+  }, "while-recording");
+  let deferredGrant: VoiceGrant | null = null;
+  const canRecordDeferred = () => {
+    const preferences = registry.get(mobilePreferencesAtom);
+    return (
+      AsyncResult.isSuccess(preferences) &&
+      preferences.value.dictationEnabled !== false &&
+      (registry.get(voiceGrantAtom) !== null || registry.get(localVoiceTranscriberAtom) !== null)
+    );
   };
-  const prewarm = createTranscriberPrewarm();
   const session: VoiceInputSession = new VoiceInputSession({
     recorder,
     recordingDurationMillis: () => recorder.getStatus()?.durationMillis,
-    canStart: (rawAudio) =>
-      rawAudio ? registry.get(rawAudioChoiceAtom) === true : registry.get(voiceInputAvailableAtom),
+    canStart: (rawAudio, deferred) => {
+      if (deferred) return canRecordDeferred();
+      return rawAudio
+        ? registry.get(rawAudioChoiceAtom) === true
+        : registry.get(voiceInputAvailableAtom);
+    },
     getTranscriber: () => {
+      if (session.isDeferred) {
+        deferredGrant = registry.get(voiceGrantAtom);
+        return deferredGrant
+          ? createDeferredGrantTranscriber(registry, deferredGrant)
+          : deferredLocalTranscriber;
+      }
       const route = registry.get(voiceRouteAtom);
       if (route) return route.transcriber;
-      const transcriber = localTranscriber();
-      return transcriber && prewarm.apply(transcriber);
+      const transcriber = registry.get(localVoiceTranscriberAtom);
+      return transcriber === "checking" ? null : transcriber;
     },
     requestPermission: permission.requestPermission,
     configureRecording: async () => {
@@ -232,7 +265,9 @@ export const voiceInputAtom = Atom.make((get) => {
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
   get.subscribe(voiceRouteAtom, () => {
-    if (!session.getSnapshot().rawAudio) session.controller.cancel();
+    if (session.getSnapshot().rawAudio) return;
+    if (session.isDeferred && registry.get(voiceGrantAtom) === deferredGrant) return;
+    session.controller.cancel();
   });
   get.subscribe(rawAudioChoiceAtom, (enabled) => {
     const { rawAudio, state } = session.getSnapshot();
@@ -243,26 +278,13 @@ export const voiceInputAtom = Atom.make((get) => {
   get.subscribe(voiceInputAvailableAtom, (available) => {
     if (
       !available &&
+      !session.isDeferred &&
       !session.getSnapshot().rawAudio &&
       session.controller.currentState.phase === "preparing"
     ) {
       session.controller.cancel();
     }
   });
-  const prewarmForAssist = () => {
-    if (
-      !assistDictation.isPending() ||
-      voiceInputBlocksSubmission(session.getSnapshot().state) ||
-      registry.get(voiceRouteAtom) !== null ||
-      !registry.get(voiceInputAvailableAtom) ||
-      !holdsAndroidAssistantRole()
-    ) {
-      return;
-    }
-    const transcriber = localTranscriber();
-    if (transcriber) prewarm.start(transcriber);
-  };
-  get.addFinalizer(assistDictation.subscribe(prewarmForAssist));
   get.addFinalizer(() => {
     permission.dispose();
     session.dispose();

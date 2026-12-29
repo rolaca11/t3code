@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -71,6 +72,7 @@ class LivePcmCaptureTest {
     val capture = LivePcmCapture(source, file, output, testScheduler.timeSource)
     try {
       capture.start(this, 300.0) {}
+      capture.startDelivery()
       source.chunks.send(first)
       output.first.await()
       assertTrue(capture.isRecording)
@@ -101,6 +103,40 @@ class LivePcmCaptureTest {
       assertEquals("Opening. Repeat. Repeat. 中間。 End.", text)
       assertArrayEquals(first + tail, output.bytes.toByteArray())
       assertArrayEquals(first + tail, file.readBytes())
+    } finally {
+      capture.cancel()
+      file.delete()
+    }
+  }
+
+  @Test fun keepsSpeechRecordedLongBeforeRecognitionStarts() = runTest {
+    val source = Source()
+    val output = Output()
+    val file = File.createTempFile("live-capture-test-", ".pcm")
+    val chunks = List(300) { index -> ByteArray(3200) { ((index + it) % 251).toByte() } }
+    val capture = LivePcmCapture(source, file, output, testScheduler.timeSource)
+    try {
+      capture.start(this, 300.0) {}
+      for (chunk in chunks) source.chunks.send(chunk)
+      repeat(chunks.size + 1) { source.reading.receive() }
+      val stopped = async(start = CoroutineStart.UNDISPATCHED) { capture.stop() }
+      source.chunks.send(ByteArray(2))
+      stopped.await()
+      delay(60000)
+      assertEquals(0, output.bytes.size())
+
+      val text = collectGoogleVoiceTranscript(
+        livePcmResponses(capture, output) {
+          flow {
+            output.ended.await()
+            emit(SpeechRecognizerResponse.FinalTextResponse("All of it.", emptyList()))
+            emit(SpeechRecognizerResponse.CompletedResponse)
+          }
+        }
+      )
+      assertEquals("All of it.", text)
+      assertArrayEquals(file.readBytes(), output.bytes.toByteArray())
+      assertEquals(300 * 3200 + 2, output.bytes.size())
     } finally {
       capture.cancel()
       file.delete()
@@ -156,6 +192,7 @@ class LivePcmCaptureTest {
       stopped.await()
       assertTrue(source.released)
       assertEquals(expected.size.toLong(), file.length())
+      capture.startDelivery()
       capture.awaitFinished()
       assertArrayEquals(expected, output.bytes.toByteArray())
     } finally {
@@ -175,6 +212,7 @@ class LivePcmCaptureTest {
           capture.start(this, 300.0) {}
           source.reading.receive()
           if (phase == "writing") {
+            capture.startDelivery()
             source.chunks.send(ByteArray(3200))
             output.writing.await()
           }

@@ -204,7 +204,6 @@ import {
 import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
-import { useAssistDictation } from "../voice/assistDictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
 import {
   type ComposerSendPresentation,
@@ -1015,6 +1014,7 @@ export const Composer = memo(function Composer(props: {
   const canEdit = !uploading && !savingEdit && !handingOff;
   const dictation = useDictation({
     disabled: !canEdit,
+    takesDetachedRecording: props.isScratchDraft === true,
     ownerKey: composerKey,
     recordingHandler:
       acceptsAudio && rawAudioEnabled
@@ -1164,12 +1164,6 @@ export const Composer = memo(function Composer(props: {
       showingAudioHint.current = false;
     }
   };
-  useAssistDictation({
-    enabled: props.isScratchDraft === true && dictation.isFocused,
-    canStart: dictation.isAvailable && editable,
-    busy: dictation.sessionBusy,
-    start: dictation.start,
-  });
   const phase = dictation.state.phase;
   const recording = phase === "recording";
   const transcribing = phase === "transcribing" || phase === "post-processing";

@@ -43,9 +43,25 @@ describe("resolveScratchThreadTarget", () => {
     expect(resolve({ projects, cachesRead: false })).toEqual({ kind: "wait" });
   });
 
-  it("waits for the last used machine to create its first No project", () => {
+  it("does not wait for a connecting machine when another one can open now", () => {
     const projects = [scratch(SERVER)];
-    expect(resolve({ projects })).toEqual({ kind: "wait" });
+    expect(resolve({ projects })).toEqual({ kind: "open", project: projects[0] });
+    expect(
+      resolve({
+        environments: [machine(SERVER, { connectionState: "connected" }), machine(LAPTOP)],
+      }),
+    ).toEqual({ kind: "create", environmentId: SERVER });
+    expect(resolve({})).toEqual({ kind: "wait" });
+  });
+
+  it("waits for offline machines, because one of them may come back", () => {
+    const environments = [machine(LAPTOP, { connectionState: "offline" })];
+    expect(resolve({ environments })).toEqual({ kind: "wait" });
+    expect(resolve({ environments, serverConfigs: new Map() })).toEqual({ kind: "wait" });
+  });
+
+  it("creates No project on the last used machine when it is connected", () => {
+    const projects = [scratch(SERVER)];
     expect(
       resolve({
         projects,

@@ -145,6 +145,26 @@ describe("global voice input", () => {
     },
   );
 
+  it("records before a draft exists, then writes the transcript into the draft that takes it", async () => {
+    const { session, recorder } = createSession();
+    const waiting = Promise.withResolvers<void>();
+    await session.start({
+      ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
+      detached: { attach: waiting.resolve },
+      waitForDraft: () => waiting.promise,
+    });
+    expect(recorder.record).toHaveBeenCalledOnce();
+    expect(session.getSnapshot()).toMatchObject({ ownerKey: "assist:1", isDetached: true });
+    const stopped = session.controller.stop();
+    const commit = vi.fn();
+    session.attach(createVoiceInputTarget("draft", () => "Note:", commit, { start: 5, end: 5 }));
+    session.attach(createVoiceInputTarget("other", () => "", vi.fn(), { start: 0, end: 0 }));
+    expect(session.getSnapshot()).toMatchObject({ ownerKey: "draft", isDetached: false });
+    await stopped;
+    expect(commit).toHaveBeenCalledWith("Note: spoken text", expect.anything(), expect.anything());
+    expect(session.controller.currentState.phase).toBe("idle");
+  });
+
   it("appends to the starting draft after its screen leaves and another draft opens", async () => {
     const { session, recorder } = createSession();
     const drafts = new Map([

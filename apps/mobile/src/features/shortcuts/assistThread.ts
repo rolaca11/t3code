@@ -1,10 +1,9 @@
-import type { NavigationState } from "@react-navigation/native";
 import { resolveScratchThreadTarget } from "@t3tools/client-runtime/state/scratch-thread";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { createAssistThread } from "@t3tools/client-runtime/voice-input";
 import * as Atom from "effect/reactivity/Atom";
 
-import { rootNavigationRef } from "../../lib/rootNavigation";
+import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
 import { uuidv4 } from "../../lib/uuid";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentProjects } from "../../state/projects";
@@ -17,7 +16,11 @@ import { threadSelectionDeferral } from "../layout/deferred-navigation";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 import { newTaskFlowKey, readNewTaskFlowState } from "../threads/new-task-flow-state";
 import { createScratchProject, showScratchUnavailable } from "../threads/scratch-project";
-import { isDraftThreadRoute, type NewTaskDraftRouteParams } from "../threads/thread-route-state";
+import {
+  draftRouteIdentity,
+  isDraftThreadRoute,
+  type NewTaskDraftRouteParams,
+} from "../threads/thread-route-state";
 import { assistDictation } from "../voice-input/assistDictation";
 
 const scratchThreadTargetAtom = Atom.make((get) =>
@@ -30,10 +33,22 @@ const scratchThreadTargetAtom = Atom.make((get) =>
   }),
 ).pipe(Atom.withLabel("mobile:assist-scratch-thread-target"));
 
-const topRoute = (state: NavigationState | undefined) => state?.routes[state.index];
+function topRoute() {
+  const state = rootNavigationRef.isReady() ? rootNavigationRef.getRootState() : undefined;
+  return state?.routes[state.index];
+}
+
+function screen(): string | undefined {
+  const route = topRoute();
+  if (route?.name !== "Thread") return route?.key;
+  const params = route.params as ReactNavigation.RootParamList["Thread"];
+  return params?.draft
+    ? `${route.key}:${draftRouteIdentity(params.draft)}`
+    : `${route.key}:${params?.environmentId}:${params?.threadId}`;
+}
 
 function showsScratchDraft(): boolean {
-  const route = topRoute(rootNavigationRef.getRootState());
+  const route = topRoute();
   if (!route || !isDraftThreadRoute(route)) return false;
   const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   const { draft } = route.params as { readonly draft: NewTaskDraftRouteParams };
@@ -55,19 +70,17 @@ function showsScratchDraft(): boolean {
 }
 
 function openScratchDraft(project: EnvironmentProject): boolean {
-  threadSelectionDeferral.run(() =>
-    rootNavigationRef.dispatch(
-      selectWorkspaceDetail({
-        name: "Thread",
-        params: {
-          draft: {
-            requestId: uuidv4(),
-            environmentId: String(project.environmentId),
-            projectId: String(project.id),
-          },
+  rootNavigationRef.dispatch(
+    selectWorkspaceDetail({
+      name: "Thread",
+      params: {
+        draft: {
+          requestId: uuidv4(),
+          environmentId: String(project.environmentId),
+          projectId: String(project.id),
         },
-      }),
-    ),
+      },
+    }),
   );
   return showsScratchDraft();
 }
@@ -76,9 +89,10 @@ export const assistThread = createAssistThread({
   dictation: assistDictation,
   registry: appAtomRegistry,
   targetAtom: scratchThreadTargetAtom,
-  screen: () => topRoute(rootNavigationRef.getRootState())?.key,
+  screen,
   showsScratchDraft,
   createProject: createScratchProject,
+  whenNavigable: (navigate) => whenRootNavigationReady(() => threadSelectionDeferral.run(navigate)),
   openDraft: openScratchDraft,
   onUnavailable: () => {
     if (appAtomRegistry.get(workspaceConnections.environmentsAtom).length > 0) {

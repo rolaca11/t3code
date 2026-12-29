@@ -1,6 +1,7 @@
 import {
   VoiceInputController,
   voiceInputBlocksSubmission,
+  type DetachedVoiceTarget,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
   type VoiceRecordingHandler,
@@ -27,6 +28,7 @@ export type VoiceInputTarget = {
   readonly readResetGeneration?: (() => number) | undefined;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
   readonly recordingHandler?: VoiceRecordingHandler | null;
+  readonly detached?: DetachedVoiceTarget["detached"];
 };
 
 export type VoiceInputSnapshot = {
@@ -40,6 +42,7 @@ export type VoiceInputSnapshot = {
   /** The draft already held text when this recording began, so its meter must not cover it. */
   readonly draftHadText: boolean;
   readonly rawAudio: boolean;
+  readonly isDetached: boolean;
 };
 
 export type VoiceRecordingSample = {
@@ -57,7 +60,7 @@ export type VoiceInputSessionDependencies = Omit<
   | "getRecordingHandler"
   | "canStart"
 > & {
-  readonly canStart: (rawAudio: boolean) => boolean;
+  readonly canStart: (rawAudio: boolean, deferred: boolean) => boolean;
   /** Reads the live recorder, or null when it is not capturing. */
   readonly sampleRecording: () => VoiceRecordingSample | null;
   /** Levels change every metering tick, so they bypass React state. */
@@ -95,6 +98,8 @@ export class VoiceInputSession {
   readonly controller: VoiceInputController;
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
+  private recordingKey: string | null = null;
+  private deferred = false;
   private nextTranscriptId = 0;
   private transcript: {
     id: number;
@@ -116,6 +121,7 @@ export class VoiceInputSession {
     pendingSendOwnerKey: null,
     draftHadText: false,
     rawAudio: false,
+    isDetached: false,
   };
   private readonly listeners = new Set<() => void>();
   private audioLevels = SILENT_LEVELS;
@@ -128,14 +134,16 @@ export class VoiceInputSession {
     this.controller = new VoiceInputController({
       ...dependencies,
       retryFailedRecording: true,
-      canStart: () => dependencies.canStart(this.snapshot.rawAudio),
+      canStart: () => dependencies.canStart(this.snapshot.rawAudio, this.deferred),
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
       onStateChange: (state) => this.handleStateChange(state),
       waitForDraft: (signal) => this.target?.waitForDraft?.(signal),
       readDraft: () => {
         const draft = this.target?.readDraft() ?? null;
         const revision = this.target?.readResetGeneration?.() ?? draft?.text;
-        return revision === this.startRevision ? draft : null;
+        return draft && revision === this.startRevision
+          ? { ...draft, ownerKey: this.recordingKey ?? draft.ownerKey }
+          : null;
       },
       commitDraft: (text, selection, rebase) => {
         // Native events can outlive the hook that started the recording, including after navigation.
@@ -168,7 +176,7 @@ export class VoiceInputSession {
         dictationId?: number;
       }) => {
         const pending = current();
-        if (!pending || !ownerKey) return;
+        if (!pending || !this.recordingKey) return;
         if (
           event.dictationId === undefined ||
           event.dictationId === pending.id ||
@@ -178,7 +186,7 @@ export class VoiceInputSession {
           return;
         }
         const result = pending.rebase(
-          { ownerKey, text: event.value, selection: event.selection },
+          { ownerKey: this.recordingKey, text: event.value, selection: event.selection },
           "text" in event ? "paste" : undefined,
         );
         if (result.kind !== "commit") return;
@@ -190,6 +198,10 @@ export class VoiceInputSession {
 
   get ownerKey(): string | null {
     return this.target?.ownerKey ?? null;
+  }
+
+  get isDeferred(): boolean {
+    return this.deferred;
   }
 
   get label(): string | null {
@@ -262,19 +274,36 @@ export class VoiceInputSession {
 
   start(target: VoiceInputTarget): Promise<void> {
     const rawAudio = Boolean(target.recordingHandler);
-    if (!this.dependencies.canStart(rawAudio)) return Promise.resolve();
+    const deferred = target.detached !== undefined;
+    if (!this.dependencies.canStart(rawAudio, deferred)) return Promise.resolve();
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
     this.pendingSend = null;
     this.transcript = null;
+    this.deferred = deferred;
+    if (target.ownerKey !== this.ownerKey) this.recordingKey = target.ownerKey;
+    this.publish({ ...this.snapshot, rawAudio, draftHadText: this.bind(target) });
+    return this.controller.start();
+  }
+
+  attach(target: VoiceInputTarget): void {
+    const detached = this.target?.detached;
+    if (!detached || !this.snapshot.isDetached) return;
+    const draftHadText = this.bind({ ...target, recordingHandler: null });
+    this.publish({
+      ...this.snapshot,
+      ownerKey: this.ownerKey,
+      label: this.label,
+      isDetached: false,
+      draftHadText,
+    });
+    detached.attach();
+  }
+
+  private bind(target: VoiceInputTarget): boolean {
     this.target = target;
     const draft = target.readDraft();
     this.startRevision = target.readResetGeneration?.() ?? draft?.text ?? null;
-    this.publish({
-      ...this.snapshot,
-      rawAudio,
-      draftHadText: (draft?.text.trim().length ?? 0) > 0,
-    });
-    return this.controller.start();
+    return (draft?.text.trim().length ?? 0) > 0;
   }
 
   dispose(): void {
@@ -315,6 +344,7 @@ export class VoiceInputSession {
       rawAudio: Boolean(this.target?.recordingHandler),
       ownerKey: this.ownerKey,
       label: this.label,
+      isDetached: this.target?.detached !== undefined && state.phase !== "idle",
       elapsedSeconds,
       pendingSendOwnerKey: this.pendingSend?.ownerKey ?? null,
     });

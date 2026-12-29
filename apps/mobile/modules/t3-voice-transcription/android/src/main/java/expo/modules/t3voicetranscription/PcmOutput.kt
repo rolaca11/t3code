@@ -89,11 +89,12 @@ internal fun livePcmResponses(
   responses: () -> Flow<SpeechRecognizerResponse>
 ): Flow<SpeechRecognizerResponse> = flow {
   try {
+    capture.startDelivery()
     coroutineScope {
       // Recordings have no length limit, so only the time after the microphone stops is bounded.
       val watchdog = launch {
         capture.awaitMicrophoneStopped()
-        delay(30000)
+        delay(30000 + capture.queuedMillis)
         throw VoiceTranscriptionException(
           "incomplete-audio",
           "Speech recognition did not finish the complete recording. No transcript was added. Retry dictation."

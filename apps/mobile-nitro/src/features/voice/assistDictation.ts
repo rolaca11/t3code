@@ -1,29 +1,26 @@
-import { createAssistDictationRequest } from "@t3tools/client-runtime/voice-input";
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { createAssistDictation } from "@t3tools/client-runtime/voice-input";
+import * as Atom from "effect/reactivity/Atom";
 
 import { currentAppState, onAppStateChange } from "../../platform/deviceSignals.ts";
 import { t3Platform } from "../../platform/native.ts";
+import { preferencesLoadedAtom } from "../../state/preferences.ts";
+import { appAtomRegistry } from "../../state/registry.ts";
+import { voiceGrantReadyAtom } from "../../state/voice.ts";
+import { globalVoiceSession } from "./voiceSession.ts";
 
-export const assistDictation = createAssistDictationRequest(() =>
-  t3Platform().holdsAssistantRole(),
-);
+const appActiveAtom = Atom.make((get) => {
+  get.addFinalizer(onAppStateChange((state) => get.setSelf(state === "active")));
+  return currentAppState() === "active";
+}).pipe(Atom.withLabel("nitro:assist-app-active"));
 
-export function useAssistDictation(input: {
-  readonly enabled: boolean;
-  readonly canStart: boolean;
-  readonly busy: boolean;
-  readonly start: () => void;
-}): void {
-  const pending = useSyncExternalStore(assistDictation.subscribe, assistDictation.isPending);
-  const start = useEffectEvent(input.start);
-  const { enabled, canStart, busy } = input;
-  useEffect(() => {
-    if (!pending || !enabled) return;
-    const claim = () => {
-      if (assistDictation.claim({ appActive: currentAppState() === "active", canStart, busy }))
-        start();
-    };
-    claim();
-    if (assistDictation.isPending()) return onAppStateChange(claim);
-  }, [pending, enabled, canStart, busy]);
-}
+const readyAtom = Atom.make((get) => {
+  const settingsRead = get(preferencesLoadedAtom) && get(voiceGrantReadyAtom);
+  return get(appActiveAtom) && settingsRead;
+}).pipe(Atom.withLabel("nitro:assist-dictation-ready"));
+
+export const assistDictation = createAssistDictation({
+  registry: appAtomRegistry,
+  readyAtom,
+  holdsAssistantRole: () => t3Platform().holdsAssistantRole(),
+  session: () => globalVoiceSession,
+});

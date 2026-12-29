@@ -5,7 +5,6 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import type { RecentThreadShortcut } from "../../persistence/imperative";
-import { isDraftThreadRoute } from "../threads/thread-route-state";
 
 const MAX_RECENT_THREAD_SHORTCUTS = 3;
 
@@ -55,11 +54,6 @@ export function activeThreadRef(state: NavigationState): ScopedThreadRef | null 
   } catch {
     return null;
   }
-}
-
-export function isNewTaskRoute(state: NavigationState | undefined): boolean {
-  const route = state?.routes[state.index];
-  return route?.name.startsWith("NewTask") === true || isDraftThreadRoute(route);
 }
 
 function threadShortcutLabel(thread: RecentThreadShortcut, m: M): string {

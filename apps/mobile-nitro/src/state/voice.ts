@@ -2,6 +2,7 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   cancelEnvironmentSpeechModelDownload,
+  createDeferredTranscriber,
   getCloudSpeechKeys,
   getCloudSpeechModels,
   getEnvironmentSpeechModels,
@@ -16,6 +17,8 @@ import {
   transcribeEnvironmentPcm,
   unloadEnvironmentSpeechModel,
   VoiceTranscriptionError,
+  waitForAtom,
+  type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -32,6 +35,7 @@ import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -70,6 +74,10 @@ export const voiceGrantAtom = Atom.make((get) => {
   if (chosen !== undefined) return chosen;
   return AsyncResult.getOrElse(get(storedGrant), () => null);
 }).pipe(Atom.withLabel("nitro:voice-grant"));
+
+export const voiceGrantReadyAtom = Atom.make(
+  (get) => get(choice) !== undefined || !AsyncResult.isInitial(get(storedGrant)),
+).pipe(Atom.withLabel("nitro:voice-grant-ready"));
 
 let choiceRevision = 0;
 
@@ -278,25 +286,46 @@ function makeEnvironmentTranscriber(
   });
 }
 
+function grantConnection({ destination }: VoiceGrant) {
+  const cloud = destination.kind === "cloud" ? destination : undefined;
+  const connectionAtom = (cloud ? cloudVoiceConnectionAtom : voiceConnectionAtom)(
+    destination.environmentId,
+  );
+  return { cloud, connectionAtom };
+}
+
+function grantTranscriber(
+  registry: AtomRegistry.AtomRegistry,
+  grant: VoiceGrant,
+  connection: PreparedConnection,
+) {
+  const { cloud, connectionAtom } = grantConnection(grant);
+  return makeEnvironmentTranscriber(
+    connection,
+    () => registry.get(voiceGrantAtom) === grant && registry.get(connectionAtom) === connection,
+    cloud,
+  );
+}
+
+export function createDeferredGrantTranscriber(grant: VoiceGrant): VoiceTranscriber {
+  const { connectionAtom } = grantConnection(grant);
+  return createDeferredTranscriber(async ({ signal }) => {
+    const connection = await waitForAtom(
+      appAtomRegistry,
+      connectionAtom,
+      Predicate.isNotNull,
+      signal,
+    );
+    return grantTranscriber(appAtomRegistry, grant, connection);
+  }, "after-recording");
+}
+
 // null selects on-device; a grant with no usable transcriber must never fall back silently.
 export const voiceRouteAtom = Atom.make((get) => {
   const grant = get(voiceGrantAtom);
   if (!grant) return null;
-  const cloud = grant.destination.kind === "cloud" ? grant.destination : undefined;
-  const connectionAtom = (cloud ? cloudVoiceConnectionAtom : voiceConnectionAtom)(
-    grant.destination.environmentId,
-  );
-  const connection = get(connectionAtom);
-  const registry = get.registry;
-  return {
-    transcriber:
-      connection &&
-      makeEnvironmentTranscriber(
-        connection,
-        () => registry.get(voiceGrantAtom) === grant && registry.get(connectionAtom) === connection,
-        cloud,
-      ),
-  };
+  const connection = get(grantConnection(grant).connectionAtom);
+  return { transcriber: connection && grantTranscriber(get.registry, grant, connection) };
 }).pipe(Atom.withLabel("nitro:voice-route"));
 
 export const voiceStatusAtom = Atom.family((environmentId: EnvironmentId) =>

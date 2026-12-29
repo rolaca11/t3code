@@ -154,7 +154,6 @@ import {
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import { rawAudioChoiceAtom } from "../voice-input/VoiceInputProvider";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
-import { useAssistDictation } from "../voice-input/assistDictation";
 import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
@@ -594,6 +593,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     selection: composerMenu.selection,
     readSelection: () => captureComposerDraftInsertion(composerDraftKey),
     hidden: props.hidden,
+    takesDetachedRecording: props.isScratchDraft === true,
     onChangeDraftMessage: (text, selection) => {
       setComposerDraftText(composerDraftKey, text);
       rememberComposerDraftSelection(composerDraftKey, text, selection);
@@ -635,12 +635,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   };
   const isEditorLocked = composerLocked || voiceInput.freezesEditor;
   const isSubmissionLocked = composerLocked || voiceInput.blocksSubmission;
-  useAssistDictation({
-    enabled: props.isScratchDraft === true && !props.hidden && voiceInput.isFocused,
-    canStart: voiceInput.isAvailable && !isSubmissionLocked,
-    busy: voiceInput.sessionBusy,
-    start: voiceInput.start,
-  });
   const voicePresentation = resolveVoiceComposerPresentation(
     voiceInput.state,
     messages,

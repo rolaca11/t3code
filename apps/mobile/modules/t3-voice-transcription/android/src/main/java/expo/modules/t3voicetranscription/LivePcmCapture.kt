@@ -1,6 +1,7 @@
 package expo.modules.t3voicetranscription
 
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.log10
 import kotlin.time.TimeSource
@@ -18,6 +19,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+
+private const val CHUNK_MILLIS = 100L
+private const val LIVE_QUEUE_CHUNKS = 100
 
 internal interface PcmCaptureSource {
   val capacityBytes: Int
@@ -40,6 +44,10 @@ internal class LivePcmCapture(
   @Volatile private var worker: Job? = null
   private val completion = CompletableDeferred<Result<Unit>>()
   private val microphoneStopped = CompletableDeferred<Result<Unit>>()
+  private val delivery = CompletableDeferred<Unit>()
+  private val queuedChunks = AtomicInteger()
+
+  @Volatile private var queueLimit = Int.MAX_VALUE
 
   @Volatile private var stopping = false
   private var sourceStopped = false
@@ -56,6 +64,13 @@ internal class LivePcmCapture(
     private set
   val hasStarted get() = worker != null
   val isRecording get() = hasStarted && !microphoneStopped.isCompleted
+  val queuedMillis get() = queuedChunks.get() * CHUNK_MILLIS
+
+  fun startDelivery() {
+    if (delivery.isCompleted) return
+    queueLimit = queuedChunks.get() + LIVE_QUEUE_CHUNKS
+    delivery.complete(Unit)
+  }
 
   fun start(scope: CoroutineScope, seconds: Double, onFinished: (Throwable?) -> Unit) {
     check(worker == null && !sourceReleased) { "The microphone is not prepared." }
@@ -93,9 +108,10 @@ internal class LivePcmCapture(
     onFinished: (Throwable?) -> Unit
   ) = coroutineScope {
     val started = clock.markNow()
-    val chunks = Channel<ByteArray>(100)
+    val chunks = Channel<ByteArray>(Channel.UNLIMITED)
     var sent = 0L
     val sender = launch {
+      delivery.await()
       var deadline = 0L
       for (chunk in chunks) {
         deadline = maxOf(
@@ -106,6 +122,7 @@ internal class LivePcmCapture(
         output.write(chunk, chunk.size)
         deadline = started.elapsedNow().inWholeMilliseconds
         sent += chunk.size
+        queuedChunks.decrementAndGet()
       }
     }
     val result = finishSource(runCatching { captureChunks(seconds, chunks) })
@@ -140,7 +157,8 @@ internal class LivePcmCapture(
         }
         stream.write(buffer, 0, count)
         // Keep draining the microphone while inference starts or applies backpressure.
-        if (!chunks.trySend(buffer.copyOf(count)).isSuccess) {
+        val queued = queuedChunks.getAndIncrement()
+        if (queued >= queueLimit || !chunks.trySend(buffer.copyOf(count)).isSuccess) {
           throw VoiceTranscriptionException(
             "audio-overflow",
             "Speech recognition fell behind capture."

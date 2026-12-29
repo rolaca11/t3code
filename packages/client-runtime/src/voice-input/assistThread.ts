@@ -1,70 +1,92 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
 import type * as Atom from "effect/reactivity/Atom";
-import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { ScratchThreadTarget } from "../state/scratchThread.ts";
-import type { AssistDictationRequest } from "./assistDictation.ts";
-
-const settledTarget = <TProject>(
-  registry: AtomRegistry.AtomRegistry,
-  targetAtom: Atom.Atom<ScratchThreadTarget<TProject>>,
-) =>
-  AtomRegistry.toStream(registry, targetAtom).pipe(
-    Stream.filter((target) => target.kind !== "wait"),
-    Stream.runHead,
-    Effect.timeoutOption("10 seconds"),
-    Effect.map(Option.flatten),
-    Effect.map(Option.getOrElse((): ScratchThreadTarget<TProject> => ({ kind: "none" }))),
-  );
+import type { AssistDictation } from "./assistDictation.ts";
+import { waitForAtom } from "./waitForAtom.ts";
 
 export function createAssistThread<TProject>(input: {
-  readonly dictation: Pick<AssistDictationRequest, "request" | "cancel">;
+  readonly dictation: Pick<AssistDictation, "begin" | "state" | "spoken" | "drop">;
   readonly registry: AtomRegistry.AtomRegistry;
   readonly targetAtom: Atom.Atom<ScratchThreadTarget<TProject>>;
   readonly screen: () => string | undefined;
   readonly showsScratchDraft: () => boolean;
   readonly createProject: (environmentId: EnvironmentId) => Promise<TProject | null>;
+  readonly whenNavigable: (navigate: () => void) => void;
   readonly openDraft: (project: TProject) => boolean;
   readonly onUnavailable: () => void;
 }) {
+  const { dictation } = input;
   let current: AbortController | null = null;
-  const cancel = () => {
-    current?.abort();
-    current = null;
-  };
+
+  type Target = ScratchThreadTarget<TProject>;
+  type SettledTarget = Exclude<Target, { readonly kind: "wait" }>;
+  const nextTarget = (failed: Target | null, signal: AbortSignal) =>
+    waitForAtom(
+      input.registry,
+      input.targetAtom,
+      (target): target is SettledTarget => target.kind !== "wait" && target !== failed,
+      signal,
+    ).catch(() => null);
 
   const findProject = async (
     signal: AbortSignal,
     isWanted: () => boolean,
   ): Promise<TProject | null> => {
-    const target = await Effect.runPromise(settledTarget(input.registry, input.targetAtom), {
-      signal,
-    }).catch(() => null);
-    if (target === null || !isWanted()) return null;
-    if (target.kind === "open") return target.project;
-    if (target.kind === "create") return await input.createProject(target.environmentId);
-    input.onUnavailable();
-    return null;
+    let failed: Target | null = null;
+    for (;;) {
+      const target = await nextTarget(failed, signal);
+      if (target === null || !isWanted()) return null;
+      if (target.kind === "open") return target.project;
+      if (target.kind !== "create") {
+        input.onUnavailable();
+        return null;
+      }
+      const project = await input.createProject(target.environmentId);
+      if (project !== null || dictation.state() !== "needs-draft") return project;
+      failed = target;
+    }
+  };
+
+  const open = async (): Promise<void> => {
+    current?.abort();
+    const run = new AbortController();
+    const { signal } = run;
+    current = run;
+    dictation.begin(() => void open());
+    if (input.showsScratchDraft()) return;
+    const startedOn = input.screen();
+    const isWanted = () => {
+      if (signal.aborted) return false;
+      const voice = dictation.state();
+      if (voice !== "off") return voice === "needs-draft";
+      return startedOn === undefined || input.screen() === startedOn;
+    };
+    const search = new AbortController();
+    void Effect.runPromise(Effect.sleep("10 seconds"), { signal: search.signal })
+      .then(() => dictation.spoken())
+      .then(() => {
+        if (!search.signal.aborted && isWanted()) input.onUnavailable();
+      })
+      .catch(() => {});
+    const project = await findProject(signal, isWanted);
+    search.abort();
+    if (signal.aborted) return;
+    if (project === null || !isWanted()) return dictation.drop();
+    input.whenNavigable(() => {
+      if (signal.aborted || dictation.state() === "done") return;
+      if (!input.openDraft(project)) dictation.drop();
+    });
   };
 
   return {
-    cancel,
-    async open(): Promise<void> {
-      cancel();
-      const onScratchDraft = input.showsScratchDraft();
-      input.dictation.request(onScratchDraft);
-      if (onScratchDraft) return;
-      const run = new AbortController();
-      current = run;
-      const startedOn = input.screen();
-      const isWanted = () => !run.signal.aborted && input.screen() === startedOn;
-      const project = await findProject(run.signal, isWanted);
-      if (run.signal.aborted) return;
+    open,
+    cancel(): void {
+      current?.abort();
       current = null;
-      if (project === null || !isWanted() || !input.openDraft(project)) input.dictation.cancel();
+      dictation.drop();
     },
   };
 }

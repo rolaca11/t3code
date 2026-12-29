@@ -3,16 +3,11 @@ import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 
 import { parseAppLink } from "../../navigation/appLinks.ts";
-import {
-  activeNavigationRouteAtom,
-  openAppLink,
-  whenRootNavigationReady,
-} from "../../navigation/rootNavigation.ts";
+import { activeNavigationRouteAtom, openAppLink } from "../../navigation/rootNavigation.ts";
 import { t3Platform } from "../../platform/native.ts";
 import { environmentCatalog } from "../../state/environments.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
-import { assistDictation } from "../voice/assistDictation.ts";
 import {
   buildAppShortcutItems,
   createRecentThreadShortcuts,
@@ -74,8 +69,6 @@ const activeThreadShortcutAtom = Atom.make((get): RecentThreadShortcut | null =>
   ),
 );
 
-const isNewChatRoute = (name: string | null) => name?.startsWith("NewChat") === true;
-
 /**
  * Installs app-lifetime quick action handling (cold & warm start) and deferred dynamic shortcut
  * publishing for both iOS and Android.
@@ -90,11 +83,8 @@ export function installAppShortcuts(): () => void {
       if (link !== null) openAppLink(link);
     });
   } catch {}
-  const unsubscribeAssistRoute = appAtomRegistry.subscribe(activeNavigationRouteAtom, (route) =>
-    assistDictation.observeNavigation(isNewChatRoute(route.name)),
-  );
   try {
-    platform.setAssistListener(() => whenRootNavigationReady(() => void assistThread.open()));
+    platform.setAssistListener(() => void assistThread.open());
   } catch {}
 
   let unsubscribeThread: (() => void) | null = null;
@@ -132,7 +122,6 @@ export function installAppShortcuts(): () => void {
     if (installedRecents === recents) installedRecents = null;
     unsubscribeThread?.();
     unsubscribeCatalog?.();
-    unsubscribeAssistRoute();
     assistThread.cancel();
     try {
       platform.setAppShortcutListener(undefined);

@@ -28,6 +28,7 @@ export function useVoiceInputController(input: {
   readonly disabled?: boolean;
   readonly hidden?: boolean;
   readonly recordingHandler?: VoiceInputTarget["recordingHandler"];
+  readonly takesDetachedRecording?: boolean;
   readonly onChangeDraftMessage: (value: string, selection: ComposerEditorSelection) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
 }) {
@@ -55,7 +56,7 @@ export function useVoiceInputController(input: {
     }, [input.hidden, input.ownerKey, session]),
   );
 
-  const start = useCallback(() => {
+  const captureTarget = useCallback((): VoiceInputTarget | null => {
     const captured = latestInput.current;
     const { ownerKey } = captured;
     if (
@@ -66,9 +67,9 @@ export function useVoiceInputController(input: {
       captured.hidden ||
       !session.getSnapshot().focusedOwners.has(ownerKey)
     )
-      return;
+      return null;
     const ownsDraft = () => mounted.current && latestInput.current.ownerKey === ownerKey;
-    void session.start({
+    return {
       ...createVoiceInputTarget(
         ownerKey,
         captured.readDraftMessage,
@@ -120,8 +121,24 @@ export function useVoiceInputController(input: {
             : route.params;
         rootNavigationRef.dispatch(StackActions.push(route.name, params));
       },
-    });
+    };
   }, [input.ownerKey, route.key, route.name, route.params, session]);
+  const start = useCallback(() => {
+    const target = captureTarget();
+    if (target) void session.start(target);
+  }, [captureTarget, session]);
+  const takesDetached =
+    input.takesDetachedRecording === true &&
+    global.isDetached &&
+    !input.hidden &&
+    input.ownerKey !== null &&
+    global.focusedOwners.has(input.ownerKey);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands the assistant gesture's recording to the No project draft once that draft is on screen
+  useEffect(() => {
+    if (!takesDetached || input.disabled) return;
+    const target = captureTarget();
+    if (target) session.attach(target);
+  }, [takesDetached, input.disabled, captureTarget, session]);
   const owns = global.ownerKey === input.ownerKey;
   const globalNote = !global.ownerFocused && global.state.errorCode === "no-speech";
   const state = owns && !globalNote ? global.state : IDLE_STATE;
@@ -151,8 +168,6 @@ export function useVoiceInputController(input: {
     draftHadText: owns && global.draftHadText,
     rawAudio: owns && global.rawAudio,
     isBusy,
-    sessionBusy: global.isBusy,
-    isFocused: input.ownerKey !== null && global.focusedOwners.has(input.ownerKey),
     freezesEditor: isBusy && (!input.readResetGeneration || sendPending),
     canApplySuggestion: () =>
       !latestInput.current.disabled &&
