@@ -622,6 +622,7 @@ export const Composer = memo(function Composer(props: {
   readonly onFocusChange?: (focused: boolean) => void;
   /** Runs on each edit of the message. */
   readonly onEdit?: () => void;
+  readonly isScratchDraft?: boolean;
   /** An existing thread's run: Stop, Resume, the send-mode menu and approvals a send declines. */
   readonly run?: {
     readonly controls: ThreadRunControls;
@@ -1164,10 +1165,10 @@ export const Composer = memo(function Composer(props: {
     }
   };
   useAssistDictation({
-    enabled: props.onSend !== undefined && props.run === undefined && dictation.isFocused,
+    enabled: props.isScratchDraft === true && dictation.isFocused,
     canStart: dictation.isAvailable && editable,
     busy: dictation.sessionBusy,
-    start: () => void startVoiceInput(),
+    start: dictation.start,
   });
   const phase = dictation.state.phase;
   const recording = phase === "recording";

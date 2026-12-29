@@ -8,13 +8,7 @@ const quickActionsState = vi.hoisted(() => ({
   consumeLaunchIntent: vi.fn<() => Promise<boolean>>(async () => true),
   consumeAssistLaunch: vi.fn<() => Promise<boolean>>(async () => false),
   assistListeners: [] as Array<() => void>,
-  rootState: undefined as { index: number; routes: Array<{ name: string }> } | undefined,
-  newTaskRegistered: false,
-  dispatchKeyboardCommand: vi.fn<(command: string) => boolean>(),
-  registrationListeners: [] as Array<() => void>,
-  shellCachesReadAtom: {},
-  shellCachesRead: false,
-  shellCacheListeners: [] as Array<() => void>,
+  openAssistThread: vi.fn(),
   readyQueue: [] as Array<() => void>,
   navigationReady: false,
 }));
@@ -36,7 +30,6 @@ vi.mock("expo-quick-actions", () => ({
 }));
 vi.mock("react-native", () => ({ Platform: { OS: "android" } }));
 vi.mock("../../lib/rootNavigation", () => ({
-  rootNavigationRef: { getRootState: () => quickActionsState.rootState },
   whenRootNavigationReady: (callback: () => void) => {
     if (quickActionsState.navigationReady) {
       callback();
@@ -59,21 +52,6 @@ vi.mock("../../native/androidLaunchIntent", () => ({
     };
   },
 }));
-vi.mock("../keyboard/hardwareKeyboardCommands", () => ({
-  dispatchHardwareKeyboardCommand: (command: string) =>
-    quickActionsState.dispatchKeyboardCommand(command),
-  getRegisteredHardwareKeyboardCommands: () =>
-    new Set(quickActionsState.newTaskRegistered ? ["newTask"] : []),
-  subscribeToHardwareKeyboardCommandRegistrations: (listener: () => void) => {
-    quickActionsState.registrationListeners.push(listener);
-    return () => {
-      quickActionsState.registrationListeners.splice(
-        quickActionsState.registrationListeners.indexOf(listener),
-        1,
-      );
-    };
-  },
-}));
 vi.mock("../../connection/catalog", () => ({
   environmentCatalog: { catalogValueAtom: {} },
 }));
@@ -83,34 +61,21 @@ vi.mock("../../persistence/imperative", () => ({
 }));
 vi.mock("../../state/atom-registry", () => ({
   appAtomRegistry: {
-    get: (atom: unknown) =>
-      atom === quickActionsState.shellCachesReadAtom
-        ? quickActionsState.shellCachesRead
-        : undefined,
+    get: vi.fn(),
     set: vi.fn(),
-    subscribe: (atom: unknown, listener: () => void) => {
-      if (atom !== quickActionsState.shellCachesReadAtom) return vi.fn();
-      quickActionsState.shellCacheListeners.push(listener);
-      return () => {
-        quickActionsState.shellCacheListeners.splice(
-          quickActionsState.shellCacheListeners.indexOf(listener),
-          1,
-        );
-      };
-    },
+    subscribe: () => vi.fn(),
   },
 }));
-vi.mock("../../state/shell", () => ({
-  shellCachesReadAtom: quickActionsState.shellCachesReadAtom,
-}));
 vi.mock("../../state/threads", () => ({ environmentThreadShells: {} }));
+vi.mock("./assistThread", () => ({
+  assistThread: { cancel: vi.fn(), open: quickActionsState.openAssistThread },
+}));
 vi.mock("./appShortcuts", async () => {
   const actual = await vi.importActual<typeof import("./appShortcuts")>("./appShortcuts");
   return actual;
 });
 
 import type { RecentThreadShortcut } from "../../persistence/imperative";
-import { assistDictation } from "../voice-input/assistDictation";
 import {
   consumeAssistLaunchOnNavigationReady,
   createRecentThreadShortcuts,
@@ -162,58 +127,23 @@ describe("installAppShortcuts", () => {
     quickActionsState.consumeAssistLaunch.mockReset();
     quickActionsState.consumeAssistLaunch.mockResolvedValue(false);
     quickActionsState.assistListeners.length = 0;
-    quickActionsState.rootState = undefined;
-    quickActionsState.newTaskRegistered = false;
-    quickActionsState.dispatchKeyboardCommand.mockReset();
-    quickActionsState.registrationListeners.length = 0;
-    quickActionsState.shellCachesRead = false;
-    quickActionsState.shellCacheListeners.length = 0;
-    assistDictation.cancel();
+    quickActionsState.openAssistThread.mockReset();
   });
 
-  it("waits for the New task command and cached projects before starting New task once", async () => {
-    quickActionsState.consumeAssistLaunch.mockResolvedValue(true);
-    const dispatch = quickActionsState.dispatchKeyboardCommand;
-    dispatch.mockImplementation(() => {
-      quickActionsState.rootState = { index: 0, routes: [{ name: "NewTaskProject" }] };
-      return true;
-    });
+  it("opens the assistant thread for a launch gesture and for one while the app runs", async () => {
+    quickActionsState.consumeAssistLaunch.mockResolvedValueOnce(true);
     const dispose = installAppShortcuts(vi.fn());
+    for (const listener of quickActionsState.assistListeners) listener();
+    expect(quickActionsState.openAssistThread).not.toHaveBeenCalled();
+    await flushReady();
+    expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(1);
     consumeAssistLaunchOnNavigationReady();
     await flushReady();
-    quickActionsState.navigationReady = true;
-    for (const listener of quickActionsState.assistListeners) listener();
-
-    quickActionsState.newTaskRegistered = true;
-    for (const listener of quickActionsState.registrationListeners) listener();
-    expect(dispatch).not.toHaveBeenCalled();
-
-    quickActionsState.shellCachesRead = true;
-    for (const listener of quickActionsState.shellCacheListeners) listener();
-    expect(dispatch).toHaveBeenCalledExactlyOnceWith("newTask");
-    expect(quickActionsState.registrationListeners).toHaveLength(0);
-    expect(quickActionsState.shellCacheListeners).toHaveLength(0);
-    expect(assistDictation.isPending()).toBe(true);
+    expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(2);
+    consumeAssistLaunchOnNavigationReady();
+    await flushReady();
+    expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(2);
     dispose();
-  });
-
-  it("starts New task when cached projects never load, and drops dictation if no draft opens", () => {
-    vi.useFakeTimers();
-    try {
-      quickActionsState.navigationReady = true;
-      quickActionsState.newTaskRegistered = true;
-      const dispose = installAppShortcuts(vi.fn());
-      for (const listener of quickActionsState.assistListeners) listener();
-      vi.advanceTimersByTime(1_499);
-      expect(quickActionsState.dispatchKeyboardCommand).not.toHaveBeenCalled();
-      expect(assistDictation.isPending()).toBe(true);
-      vi.advanceTimersByTime(1);
-      expect(quickActionsState.dispatchKeyboardCommand).toHaveBeenCalledExactlyOnceWith("newTask");
-      expect(assistDictation.isPending()).toBe(false);
-      dispose();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 
   it("defers shortcut consumption until navigation is ready, navigates once, and skips after reload", async () => {

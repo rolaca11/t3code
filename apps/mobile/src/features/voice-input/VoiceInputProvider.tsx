@@ -18,6 +18,7 @@ import {
   preferredMicrophoneInput,
   rememberMicrophones,
 } from "../../lib/microphonePriority";
+import { holdsAndroidAssistantRole } from "../../native/androidLaunchIntent";
 import { getLocalVoiceTranscriber } from "../../native/voiceTranscription";
 import { createVoiceRecorder } from "../../native/voiceRecorder";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
@@ -27,7 +28,9 @@ import {
   voiceInputBlocksSubmission,
   type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
+import { assistDictation } from "./assistDictation";
 import { createLazyVoiceRecorder } from "./lazyVoiceRecorder";
+import { createTranscriberPrewarm } from "./transcriberPrewarm";
 import { VOICE_WAVEFORM_SAMPLE_COUNT } from "./voiceInputMetering";
 import { VoiceInputSession } from "./voiceInputSession";
 import { createVoiceRecordingPermission } from "./voiceRecordingPermission";
@@ -78,7 +81,9 @@ export const localVoiceTranscriberAtom = makePermissionStatusAtom<
   label: "mobile:voice-input:transcriber",
   initial: "checking",
   read: async () => {
-    if (Platform.OS === "android") await whenLaunchSettled();
+    if (Platform.OS === "android") {
+      await Promise.race([whenLaunchSettled(), assistDictation.requested]);
+    }
     return getLocalVoiceTranscriber().catch(() => null);
   },
 }).pipe(Atom.keepAlive);
@@ -168,6 +173,11 @@ export const voiceInputAtom = Atom.make((get) => {
       return preferredMicrophoneInput(inputs, order);
     },
   });
+  const localTranscriber = () => {
+    const transcriber = registry.get(localVoiceTranscriberAtom);
+    return transcriber === "checking" ? null : transcriber;
+  };
+  const prewarm = createTranscriberPrewarm();
   const session: VoiceInputSession = new VoiceInputSession({
     recorder,
     recordingDurationMillis: () => recorder.getStatus()?.durationMillis,
@@ -176,8 +186,8 @@ export const voiceInputAtom = Atom.make((get) => {
     getTranscriber: () => {
       const route = registry.get(voiceRouteAtom);
       if (route) return route.transcriber;
-      const transcriber = registry.get(localVoiceTranscriberAtom);
-      return transcriber === "checking" ? null : transcriber;
+      const transcriber = localTranscriber();
+      return transcriber && prewarm.apply(transcriber);
     },
     requestPermission: permission.requestPermission,
     configureRecording: async () => {
@@ -239,6 +249,20 @@ export const voiceInputAtom = Atom.make((get) => {
       session.controller.cancel();
     }
   });
+  const prewarmForAssist = () => {
+    if (
+      !assistDictation.isPending() ||
+      voiceInputBlocksSubmission(session.getSnapshot().state) ||
+      registry.get(voiceRouteAtom) !== null ||
+      !registry.get(voiceInputAvailableAtom) ||
+      !holdsAndroidAssistantRole()
+    ) {
+      return;
+    }
+    const transcriber = localTranscriber();
+    if (transcriber) prewarm.start(transcriber);
+  };
+  get.addFinalizer(assistDictation.subscribe(prewarmForAssist));
   get.addFinalizer(() => {
     permission.dispose();
     session.dispose();

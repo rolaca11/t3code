@@ -26,6 +26,7 @@ import { whenLaunchSettled } from "../../platform/startupTrace.ts";
 import { preferencesAtom, readPreferences, savePreferences } from "../../state/preferences.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { dictationEnabledAtom, getNativeVoice, voiceRouteAtom } from "../../state/voice.ts";
+import { assistDictation } from "./assistDictation.ts";
 import {
   type MicrophoneEntry,
   microphoneOrder,
@@ -462,7 +463,7 @@ const localSpeechListeners = new Set<() => void>();
 function probeLocalSpeech(): void {
   const generation = ++localSpeechProbeGeneration;
   // The Android probe binds the system speech service on the main thread, so it waits for launch.
-  void whenLaunchSettled()
+  void Promise.race([whenLaunchSettled(), assistDictation.requested])
     // Render and subscribe both ask at launch; only the newest probe reaches the service.
     .then(() =>
       generation === localSpeechProbeGeneration ? getNativeVoice().hasOnDeviceSpeech() : false,

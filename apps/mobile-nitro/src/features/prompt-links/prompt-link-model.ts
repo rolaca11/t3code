@@ -89,20 +89,6 @@ export function promptLinkScratchEnvironmentId<Id extends string>(
   );
 }
 
-export function latestThreadEnvironmentIds<Id extends string>(
-  threads: ReadonlyArray<{ readonly environmentId: Id; readonly updatedAt: string }>,
-): ReadonlyArray<Id> {
-  const latest = new Map<Id, string>();
-  for (const thread of threads) {
-    if (thread.updatedAt > (latest.get(thread.environmentId) ?? "")) {
-      latest.set(thread.environmentId, thread.updatedAt);
-    }
-  }
-  return Array.from(latest.keys()).sort((left, right) =>
-    (latest.get(right) ?? "").localeCompare(latest.get(left) ?? ""),
-  );
-}
-
 /**
  * Advances a parsed link at each navigation state; `resolve` is the link to apply. The first
  * state after the parse must hold the link's screen. A link that never lands there, or whose

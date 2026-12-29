@@ -1,7 +1,8 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import { latestThreadEnvironmentIds } from "@t3tools/client-runtime/state/scratch-thread";
+
 import {
-  latestThreadEnvironmentIds,
   linkedThreadDraftAction,
   promptLinkNotice,
   promptLinkScratchEnvironmentId,

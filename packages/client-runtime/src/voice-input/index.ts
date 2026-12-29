@@ -53,6 +53,7 @@ export {
   type AssistDictationReadiness,
   type AssistDictationRequest,
 } from "./assistDictation.ts";
+export { createAssistThread } from "./assistThread.ts";
 export { openSpeechStream } from "./stream.ts";
 export {
   VoiceTranscriptionError,

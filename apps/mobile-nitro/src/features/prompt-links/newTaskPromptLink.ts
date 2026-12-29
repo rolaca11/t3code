@@ -1,4 +1,3 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   availableScratchWorkspaceRoot,
   getCloneDirectoryName,
@@ -9,12 +8,8 @@ import {
   parseNewThreadLink,
   resolvePromptLinkModelSelection,
 } from "@t3tools/client-runtime/prompt-links";
-import {
-  executeAtomQuery,
-  isAtomCommandInterrupted,
-  runAtomCommand,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
+import { latestThreadEnvironmentIds } from "@t3tools/client-runtime/state/scratch-thread";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
@@ -38,7 +33,6 @@ import {
   updateNewChat,
 } from "../../state/newChat.ts";
 import { readNewThreadProject } from "../../state/newThreadProject.ts";
-import { projectEnvironment } from "../../state/projects.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { serverEnvironment } from "../../state/server.ts";
 import { workspaceConnections, workspaceStateAtom } from "../../state/threadList.ts";
@@ -48,10 +42,10 @@ import {
   selectThreadModel,
 } from "../../state/threads.ts";
 import { alert, showAlert } from "../../ui/uikit.ts";
+import { createScratchProject, showScratchUnavailable } from "../newChat/scratchProject.ts";
 import { queueComposerDraft } from "../thread/Composer.tsx";
 import { applyLinkedPromptToThreadDraft, showPromptLinkNotice } from "./prompt-link-actions.ts";
 import {
-  latestThreadEnvironmentIds,
   promptLinkNotice,
   promptLinkScratchEnvironmentId,
   stepPendingPromptLink,
@@ -269,32 +263,9 @@ async function openScratchDraft(request: LinkedDraftRequest) {
       )
       .map((environment) => environment.environmentId),
   );
-  if (environmentId === null) {
-    alert(
-      m(msg("Could not start without a project")),
-      m(msg("No connected environment offers threads without a project.")),
-    );
-    return;
-  }
-  const result = await runAtomCommand(
-    appAtomRegistry,
-    projectEnvironment.openScratch,
-    { environmentId, input: {} },
-    { reportFailure: false },
-  );
-  if (result._tag === "Failure") {
-    if (!isAtomCommandInterrupted(result)) {
-      const error = squashAtomCommandFailure(result);
-      alert(
-        m(msg("Could not start without a project")),
-        error instanceof Error
-          ? (errorDisplayMessage(error, m) ?? error.message)
-          : m(msg("The folder for threads without a project could not be created.")),
-      );
-    }
-    return;
-  }
-  await openProjectDraft(result.value, { ...request, pullRequest: null });
+  if (environmentId === null) return showScratchUnavailable();
+  const project = await createScratchProject(environmentId);
+  if (project) await openProjectDraft(project, { ...request, pullRequest: null });
 }
 
 function cloneRepository(

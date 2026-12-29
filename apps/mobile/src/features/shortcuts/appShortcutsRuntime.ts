@@ -5,7 +5,7 @@ import type { NavigationState } from "@react-navigation/native";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Atom from "effect/reactivity/Atom";
 
-import { rootNavigationRef, whenRootNavigationReady } from "../../lib/rootNavigation";
+import { whenRootNavigationReady } from "../../lib/rootNavigation";
 import {
   addAndroidAssistListener,
   consumeAndroidAssistLaunch,
@@ -18,13 +18,7 @@ import {
   type RecentThreadShortcut,
 } from "../../persistence/imperative";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { shellCachesReadAtom } from "../../state/shell";
 import { environmentThreadShells } from "../../state/threads";
-import {
-  dispatchHardwareKeyboardCommand,
-  getRegisteredHardwareKeyboardCommands,
-  subscribeToHardwareKeyboardCommandRegistrations,
-} from "../keyboard/hardwareKeyboardCommands";
 import { assistDictation } from "../voice-input/assistDictation";
 import {
   activeThreadRef,
@@ -33,8 +27,7 @@ import {
   shortcutHref,
   withRecentThreadShortcut,
 } from "./appShortcuts";
-
-const CACHED_PROJECTS_WAIT_MS = 1_500;
+import { assistThread } from "./assistThread";
 
 export interface RecentThreadShortcutsDependencies {
   readonly load: () => Promise<ReadonlyArray<RecentThreadShortcut>>;
@@ -205,42 +198,9 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     };
   }
 
-  let stopWaitingForNewTask: (() => void) | null = null;
-  let cachedProjectsWaitEnded = false;
-  const stopWaiting = () => {
-    stopWaitingForNewTask?.();
-    stopWaitingForNewTask = null;
-  };
-  const startNewTask = () => {
-    if (!assistDictation.isFresh() || isNewTaskRoute(rootNavigationRef.getRootState())) {
-      return stopWaiting();
-    }
-    const ready =
-      getRegisteredHardwareKeyboardCommands().has("newTask") &&
-      (cachedProjectsWaitEnded || appAtomRegistry.get(shellCachesReadAtom));
-    if (ready) {
-      stopWaiting();
-      dispatchHardwareKeyboardCommand("newTask");
-      if (!isNewTaskRoute(rootNavigationRef.getRootState())) assistDictation.cancel();
-      return;
-    }
-    if (stopWaitingForNewTask) return;
-    const stopRegistrations = subscribeToHardwareKeyboardCommandRegistrations(startNewTask);
-    const stopCaches = appAtomRegistry.subscribe(shellCachesReadAtom, startNewTask);
-    const limit = setTimeout(() => {
-      cachedProjectsWaitEnded = true;
-      startNewTask();
-    }, CACHED_PROJECTS_WAIT_MS);
-    stopWaitingForNewTask = () => {
-      clearTimeout(limit);
-      stopRegistrations();
-      stopCaches();
-    };
-  };
   const openAssist = () => {
     if (disposed) return;
-    assistDictation.request(isNewTaskRoute(rootNavigationRef.getRootState()));
-    startNewTask();
+    void assistThread.open();
   };
   const openLaunch = () => {
     void consumeAndroidAssistLaunch().then(
@@ -282,7 +242,7 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     if (openAssistLaunch === openLaunch) openAssistLaunch = null;
     subscription.remove();
     unsubscribeAssist();
-    stopWaiting();
+    assistThread.cancel();
     unsubscribe();
     unsubscribeCatalog();
   };

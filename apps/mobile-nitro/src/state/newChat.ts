@@ -315,6 +315,15 @@ export function beginNewChat(): void {
   });
 }
 
+export function beginScratchNewChat(project: EnvironmentProject): void {
+  appAtomRegistry.set(newChatDraftAtom, {
+    ...freshDraft(),
+    environmentId: project.environmentId,
+    projectId: project.id,
+    workspaceMode: "local",
+  });
+}
+
 /** Opens a draft on the pull request's project, to run in the PR's worktree. */
 export function beginNewChatFromPullRequest(input: {
   readonly environmentId: EnvironmentId;

@@ -667,6 +667,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           accessory={accessory}
           onFocusChange={setFocused}
           onEdit={prepareWorktree}
+          isScratchDraft={isScratchDraft}
           onSend={send}
         />
       )}

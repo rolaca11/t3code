@@ -13,6 +13,7 @@ export function createAssistDictationRequest(
   let pending = false;
   let requestedAt = 0;
   let reachedNewThread = false;
+  const firstRequest = Promise.withResolvers<void>();
   const listeners = new Set<() => void>();
   const set = (next: boolean) => {
     if (pending === next) return;
@@ -28,7 +29,9 @@ export function createAssistDictationRequest(
       requestedAt = now();
       reachedNewThread = onNewThread;
       set(true);
+      firstRequest.resolve();
     },
+    requested: firstRequest.promise,
     cancel: () => set(false),
     isPending: () => pending,
     isFresh,
