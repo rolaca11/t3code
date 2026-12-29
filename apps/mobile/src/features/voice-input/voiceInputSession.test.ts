@@ -165,6 +165,72 @@ describe("global voice input", () => {
     expect(session.controller.currentState.phase).toBe("idle");
   });
 
+  it.each([
+    "before the draft opens",
+    "in an empty draft",
+    "in a filled draft",
+    "microphone button",
+  ])("handles a pause after speech (%s)", async (where) => {
+    vi.useFakeTimers();
+    try {
+      let durationMillis = 0;
+      const { session } = createSession({
+        sampleRecording: () => {
+          durationMillis += 80;
+          const speaking = durationMillis > 500 && durationMillis < 2_000;
+          return { durationMillis, metering: speaking ? -15 : -55 };
+        },
+      });
+      const waiting = Promise.withResolvers<void>();
+      const events: string[] = [];
+      const draft: VoiceInputTarget = {
+        ...createVoiceInputTarget(
+          "draft",
+          () => "",
+          () => events.push("commit"),
+          {
+            start: 0,
+            end: 0,
+          },
+        ),
+        sendAfterPause: () => (where === "in a filled draft" ? null : () => events.push("send")),
+      };
+      const attach = () => {
+        session.setOwnerFocused("draft", true);
+        session.attach(draft);
+      };
+      if (where === "microphone button") {
+        session.setOwnerFocused("draft", true);
+        await session.start(draft);
+      } else {
+        await session.start({
+          ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
+          detached: { attach: waiting.resolve, mayRecord: () => true },
+          waitForDraft: () => waiting.promise,
+        });
+      }
+      if (where.startsWith("in a")) attach();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(session.controller.currentState.phase).toBe("recording");
+      await vi.advanceTimersByTimeAsync(2_000);
+      if (where === "microphone button") {
+        expect(session.controller.currentState.phase).toBe("recording");
+        session.controller.cancel();
+        return;
+      }
+      if (where === "before the draft opens") {
+        expect(session.controller.currentState.phase).toBe("transcribing");
+        expect(events).toEqual([]);
+        attach();
+        await vi.advanceTimersByTimeAsync(0);
+      }
+      expect(session.controller.currentState.phase).toBe("idle");
+      expect(events).toEqual(where === "in a filled draft" ? ["commit"] : ["commit", "send"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not open the microphone when the assistant role is lost while preparing", async () => {
     let assistant = true;
     const { session, recorder } = createSession({

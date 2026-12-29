@@ -1,5 +1,6 @@
 import {
   VoiceInputController,
+  createSpeechPauseDetector,
   voiceInputBlocksSubmission,
   type DetachedVoiceTarget,
   type VoiceDraftSnapshot,
@@ -28,6 +29,7 @@ export type VoiceInputTarget = {
   readonly readResetGeneration?: (() => number) | undefined;
   readonly commitDraft: VoiceInputControllerDependencies["commitDraft"];
   readonly recordingHandler?: VoiceRecordingHandler | null;
+  readonly sendAfterPause?: (() => (() => void) | null) | undefined;
   readonly detached?: DetachedVoiceTarget["detached"];
 };
 
@@ -100,6 +102,8 @@ export class VoiceInputSession {
   private target: VoiceInputTarget | null = null;
   private recordingKey: string | null = null;
   private deferred: DetachedVoiceTarget["detached"] | null = null;
+  private heardPause: ReturnType<typeof createSpeechPauseDetector> | null = null;
+  private sendsOnAttach = false;
   private nextTranscriptId = 0;
   private transcript: {
     id: number;
@@ -285,6 +289,7 @@ export class VoiceInputSession {
       return Promise.resolve();
     }
     this.pendingSend = null;
+    this.sendsOnAttach = false;
     this.transcript = null;
     if (target.ownerKey !== this.ownerKey) this.recordingKey = target.ownerKey;
     this.publish({ ...this.snapshot, rawAudio, draftHadText: this.bind(target) });
@@ -302,7 +307,23 @@ export class VoiceInputSession {
       isDetached: false,
       draftHadText,
     });
+    if (this.sendsOnAttach) this.queuePauseSend();
+    this.sendsOnAttach = false;
     detached.attach();
+  }
+
+  private finishAfterPause(): void {
+    this.heardPause = null;
+    if (this.snapshot.isDetached) this.sendsOnAttach = true;
+    else if (this.queuePauseSend()) return;
+    void this.controller.stop();
+  }
+
+  private queuePauseSend(): boolean {
+    const { ownerKey } = this;
+    if (ownerKey === null || !this.snapshot.focusedOwners.has(ownerKey)) return false;
+    const send = this.target?.sendAfterPause?.();
+    return send ? this.queueSend(ownerKey, send) : false;
   }
 
   private canStart(rawAudio: boolean): boolean {
@@ -368,6 +389,7 @@ export class VoiceInputSession {
 
   private startRecordingActivity(): void {
     this.releaseKeepAwake = this.dependencies.keepAwake();
+    this.heardPause = this.isDeferred ? createSpeechPauseDetector() : null;
     this.sampleRecording();
     this.meteringInterval = setInterval(() => this.sampleRecording(), VOICE_METERING_INTERVAL_MS);
   }
@@ -393,6 +415,7 @@ export class VoiceInputSession {
     if (elapsedSeconds !== this.snapshot.elapsedSeconds) {
       this.publish({ ...this.snapshot, elapsedSeconds });
     }
+    if (this.heardPause?.(sample)) this.finishAfterPause();
   }
 
   private setAudioLevels(levels: ReadonlyArray<number>): void {

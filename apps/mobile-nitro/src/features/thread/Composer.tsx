@@ -1013,6 +1013,21 @@ export const Composer = memo(function Composer(props: {
   const acceptsAudio =
     dictationEnabled && maxAudioBytes !== undefined && audioModel?.supportsAudioInput === true;
   const canEdit = !uploading && !savingEdit && !handingOff;
+  const readDictationDraft = () => {
+    const loader = draftLoaders.get(composerKey);
+    const live = loader?.editor.current?.readDocument();
+    const text = live?.text ?? readComposerDraft(composerDraftKey(props.threadRef)).text;
+    return {
+      ownerKey: composerKey,
+      text,
+      selection: live
+        ? { start: live.selectionStart, end: live.selectionEnd }
+        : (loader?.selection.current ?? {
+            start: text.length,
+            end: text.length,
+          }),
+    };
+  };
   const dictation = useDictation({
     disabled: !canEdit,
     takesDetachedRecording: props.isScratchDraft === true,
@@ -1035,21 +1050,11 @@ export const Composer = memo(function Composer(props: {
             })
         : null,
     label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
-    readDraft: () => {
-      const loader = draftLoaders.get(composerKey);
-      const live = loader?.editor.current?.readDocument();
-      const text = live?.text ?? readComposerDraft(composerDraftKey(props.threadRef)).text;
-      return {
-        ownerKey: composerKey,
-        text,
-        selection: live
-          ? { start: live.selectionStart, end: live.selectionEnd }
-          : (loader?.selection.current ?? {
-              start: text.length,
-              end: text.length,
-            }),
-      };
-    },
+    readDraft: readDictationDraft,
+    sendsAfterPause: () =>
+      readDictationDraft().text.trim() === "" &&
+      readDraftAttachments(draftKey).length === 0 &&
+      !draftImportsPending(draftKey),
     commitDraft: (text, nextSelection) => {
       const loader = draftLoaders.get(composerKey);
       if (loader) {

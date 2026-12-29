@@ -594,6 +594,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     readSelection: () => captureComposerDraftInsertion(composerDraftKey),
     hidden: props.hidden,
     takesDetachedRecording: props.isScratchDraft === true,
+    sendAfterPause: () =>
+      hasContent || nativePasteSubmit.isPending() ? null : nativePasteSubmit.afterDictation(),
     onChangeDraftMessage: (text, selection) => {
       setComposerDraftText(composerDraftKey, text);
       rememberComposerDraftSelection(composerDraftKey, text, selection);

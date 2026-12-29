@@ -29,6 +29,7 @@ export function useVoiceInputController(input: {
   readonly hidden?: boolean;
   readonly recordingHandler?: VoiceInputTarget["recordingHandler"];
   readonly takesDetachedRecording?: boolean;
+  readonly sendAfterPause?: VoiceInputTarget["sendAfterPause"];
   readonly onChangeDraftMessage: (value: string, selection: ComposerEditorSelection) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
 }) {
@@ -86,6 +87,7 @@ export function useVoiceInputController(input: {
       waitForDraft: captured.waitForDraft,
       label: captured.label,
       recordingHandler: captured.recordingHandler ?? null,
+      sendAfterPause: () => (ownsDraft() ? (latestInput.current.sendAfterPause?.() ?? null) : null),
       open: () => {
         // The inspector's private stack can still report its thread after the pane closes.
         const root = rootNavigationRef.getRootState();

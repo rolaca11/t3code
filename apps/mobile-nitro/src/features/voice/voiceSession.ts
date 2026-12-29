@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   VoiceInputController,
   createDeferredTranscriber,
+  createSpeechPauseDetector,
   resolveVoiceInputState,
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
@@ -140,6 +141,7 @@ export type VoiceInputTarget = {
   readonly waitForDraft?: DetachedVoiceTarget["waitForDraft"];
   readonly commitDraft: (text: string, selection: VoiceDraftSnapshot["selection"]) => void;
   readonly recordingHandler?: VoiceRecordingHandler | null;
+  readonly sendsAfterPause?: () => boolean;
   readonly detached?: DetachedVoiceTarget["detached"];
 };
 
@@ -207,6 +209,8 @@ class GlobalVoiceSession {
   private target: VoiceInputTarget | null = null;
   private recordingKey: string | null = null;
   private deferred: DetachedVoiceTarget["detached"] | null = null;
+  private heardPause: ReturnType<typeof createSpeechPauseDetector> | null = null;
+  private sendsOnAttach = false;
   private snapshot: VoiceInputSnapshot = EMPTY_SNAPSHOT;
   private readonly listeners = new Set<() => void>();
   private meteringTimer: ReturnType<typeof setInterval> | null = null;
@@ -259,6 +263,7 @@ class GlobalVoiceSession {
     }
     if (target.ownerKey !== this.target?.ownerKey) this.recordingKey = target.ownerKey;
     this.target = target;
+    this.sendsOnAttach = false;
     this.setPendingSend(null);
     this.publish({ ...this.snapshot, rawAudio });
     return controller.start();
@@ -274,7 +279,26 @@ class GlobalVoiceSession {
       label: target.label ?? null,
       isDetached: false,
     });
+    if (this.sendsOnAttach) this.queuePauseSend();
+    this.sendsOnAttach = false;
     detached.attach();
+  }
+
+  private finishAfterPause(): void {
+    this.heardPause = null;
+    if (this.snapshot.isDetached) this.sendsOnAttach = true;
+    else if (this.queuePauseSend()) return;
+    void this.controller?.stop();
+  }
+
+  private queuePauseSend(): boolean {
+    const ownerKey = this.target?.ownerKey;
+    return (
+      ownerKey !== undefined &&
+      this.snapshot.focusedOwners.has(ownerKey) &&
+      this.target?.sendsAfterPause?.() === true &&
+      this.queueSend(ownerKey)
+    );
   }
 
   private canStart(rawAudio: boolean): boolean {
@@ -465,6 +489,7 @@ class GlobalVoiceSession {
 
   private startRecordingActivity(): void {
     getNativeVoice().setKeepAwake(true);
+    this.heardPause = this.deferred ? createSpeechPauseDetector() : null;
     this.sampleRecording();
     this.meteringTimer = setInterval(() => this.sampleRecording(), METERING_INTERVAL_MS);
   }
@@ -500,6 +525,7 @@ class GlobalVoiceSession {
     if (levelsChanged || elapsedSeconds !== this.snapshot.elapsedSeconds) {
       this.publish({ ...this.snapshot, levels, elapsedSeconds });
     }
+    if (this.heardPause?.(sample)) this.finishAfterPause();
   }
 
   private publish(next: VoiceInputSnapshot): void {
