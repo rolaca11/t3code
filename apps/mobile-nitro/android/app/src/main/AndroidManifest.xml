@@ -58,6 +58,38 @@
       </intent-filter>
     </activity>
 
+    <activity-alias
+      android:name=".AssistantGesture"
+      android:exported="false"
+      android:targetActivity=".MainActivity" />
+
+    <service
+      android:name=".T3AssistantService"
+      android:enabled="@bool/t3_assistant_enabled"
+      android:exported="true"
+      android:permission="android.permission.BIND_VOICE_INTERACTION"
+      android:process=":assistant">
+      <intent-filter>
+        <action android:name="android.service.voice.VoiceInteractionService" />
+      </intent-filter>
+      <meta-data
+        android:name="android.voice_interaction"
+        android:resource="@xml/t3_assistant" />
+    </service>
+
+    <service
+      android:name=".T3AssistantSessionService"
+      android:enabled="@bool/t3_assistant_enabled"
+      android:exported="true"
+      android:permission="android.permission.BIND_VOICE_INTERACTION"
+      android:process=":assistant" />
+
+    <service
+      android:name=".T3AssistantRecognitionService"
+      android:enabled="@bool/t3_assistant_enabled"
+      android:exported="false"
+      android:process=":assistant" />
+
     <provider
       android:name="androidx.core.content.FileProvider"
       android:authorities="${applicationId}.fileprovider"

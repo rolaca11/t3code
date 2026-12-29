@@ -312,8 +312,9 @@ export class VoiceInputSession {
     detached.attach();
   }
 
-  private finishAfterPause(): void {
+  private finishAfterPause(heard: "pause" | "silence"): void {
     this.heardPause = null;
+    if (heard === "silence") return void this.controller.stop();
     if (this.snapshot.isDetached) this.sendsOnAttach = true;
     else if (this.queuePauseSend()) return;
     void this.controller.stop();
@@ -332,9 +333,7 @@ export class VoiceInputSession {
   }
 
   private canStart(rawAudio: boolean): boolean {
-    return (
-      this.dependencies.canStart(rawAudio, this.isDeferred) && this.deferred?.mayRecord() !== false
-    );
+    return this.dependencies.canStart(rawAudio, this.isDeferred);
   }
 
   private bind(target: VoiceInputTarget): boolean {
@@ -420,7 +419,8 @@ export class VoiceInputSession {
     if (elapsedSeconds !== this.snapshot.elapsedSeconds) {
       this.publish({ ...this.snapshot, elapsedSeconds });
     }
-    if (this.heardPause?.(sample)) this.finishAfterPause();
+    const heard = this.heardPause?.(sample);
+    if (heard) this.finishAfterPause(heard);
   }
 
   private setAudioLevels(levels: ReadonlyArray<number>): void {

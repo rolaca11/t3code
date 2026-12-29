@@ -482,9 +482,7 @@ final class HybridT3Platform: HybridT3PlatformSpec {
     T3AppEvents.shared.setAppShortcutListener(listener)
   }
 
-  func setAssistListener(listener: (any Callback<(), Void>)?) throws {}
-
-  func holdsAssistantRole() throws -> Bool { false }
+  func setAssistListener(listener: (any Callback<(Bool), Void>)?) throws {}
 
   func setIntentCatalog(json: String) throws {
     T3AppEvents.shared.setIntentCatalog(json)

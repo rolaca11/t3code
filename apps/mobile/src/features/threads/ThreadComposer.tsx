@@ -85,12 +85,7 @@ import type { ComposerDocumentAttachment } from "../../lib/composerContext";
 import { useProject, useProjects, useVisibleThreadShells } from "../../state/entities";
 import { useMentionableEnvironments } from "../../state/environments";
 import { useLinkedEnvironments } from "../../state/peerLinks";
-import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
-import {
-  environmentSession,
-  sessionHasScope,
-  useEnvironmentScopeDenied,
-} from "../../state/session";
+import { useEnvironmentScopeDenied } from "../../state/session";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -159,6 +154,7 @@ import {
 import { InspectorSheetContext } from "../layout/workspace-inspector-sheet";
 import { rawAudioChoiceAtom } from "../voice-input/VoiceInputProvider";
 import { useVoiceInputController } from "../voice-input/useVoiceInputController";
+import { waitForOperateAnswer } from "../voice-input/waitForOperateAnswer";
 import { attachVoiceRecording } from "../voice-input/rawAudio";
 import { hasEnvironmentVoiceCapture } from "../voice-input/voiceDestination";
 import { resolveVoiceComposerPresentation } from "../voice-input/voiceInputPresentation";
@@ -603,6 +599,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       props.isScratchDraft !== true || hasContent || nativePasteSubmit.isPending()
         ? null
         : nativePasteSubmit.afterDictation(),
+    waitToSend: (signal) => waitForOperateAnswer(props.environmentId, signal),
     onChangeDraftMessage: (text, selection) => {
       setComposerDraftText(composerDraftKey, text);
       rememberComposerDraftSelection(composerDraftKey, text, selection);
@@ -693,18 +690,10 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     () => compactEditor.rowHeight.get(),
     (height) => rowHeight?.set(height),
   );
-  const operateUnknown = useAtomValue(
-    environmentSession.sessionStateAtom(props.environmentId),
-    (session) =>
-      !sessionHasScope(session, AuthOrchestrationOperateScope) &&
-      !sessionDeniesScope(session, AuthOrchestrationOperateScope),
-  );
   const nativePasteSubmit = useSubmitAfterNativeImages({
     draftKey: composerDraftKey,
     readResetGeneration,
-    blocked:
-      voiceInput.blocksSubmission ||
-      (operateUnknown && props.connectionState === "connected" && !props.canOperateThread),
+    blocked: voiceInput.blocksSubmission,
     onPasteImages: props.onNativePasteImages,
     onSubmit: (followUp) => {
       if (canSend) void handleSend(followUp);

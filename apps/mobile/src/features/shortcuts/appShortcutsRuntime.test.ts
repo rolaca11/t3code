@@ -6,7 +6,7 @@ const quickActionsState = vi.hoisted(() => ({
   initial: null as MockQuickAction | null,
   listeners: [] as Array<(action: MockQuickAction) => void>,
   consumeLaunchIntent: vi.fn<() => Promise<boolean>>(async () => true),
-  consumeAssistLaunch: vi.fn<() => Promise<boolean>>(async () => false),
+  consumeAssistLaunch: vi.fn<() => Promise<"gesture" | "app" | null>>(async () => null),
   assistListeners: [] as Array<() => void>,
   openAssistThread: vi.fn(),
   readyQueue: [] as Array<() => void>,
@@ -41,7 +41,6 @@ vi.mock("../../lib/rootNavigation", () => ({
 vi.mock("../../native/androidLaunchIntent", () => ({
   consumeAndroidLaunchIntent: () => quickActionsState.consumeLaunchIntent(),
   consumeAndroidAssistLaunch: () => quickActionsState.consumeAssistLaunch(),
-  holdsAndroidAssistantRole: () => true,
   addAndroidAssistListener: (listener: () => void) => {
     quickActionsState.assistListeners.push(listener);
     return () => {
@@ -125,20 +124,20 @@ describe("installAppShortcuts", () => {
     quickActionsState.readyQueue.length = 0;
     quickActionsState.navigationReady = false;
     quickActionsState.consumeAssistLaunch.mockReset();
-    quickActionsState.consumeAssistLaunch.mockResolvedValue(false);
+    quickActionsState.consumeAssistLaunch.mockResolvedValue(null);
     quickActionsState.assistListeners.length = 0;
     quickActionsState.openAssistThread.mockReset();
   });
 
-  it("opens the assistant thread for a launch gesture and for one while the app runs", async () => {
-    quickActionsState.consumeAssistLaunch.mockResolvedValueOnce(true);
+  it("opens the assistant thread at launch and while the app runs, and dictates only for the gesture", async () => {
+    quickActionsState.consumeAssistLaunch.mockResolvedValueOnce("gesture");
     const dispose = installAppShortcuts(vi.fn());
     await Promise.resolve();
-    expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(1);
-    quickActionsState.consumeAssistLaunch.mockResolvedValueOnce(true);
+    expect(quickActionsState.openAssistThread).toHaveBeenLastCalledWith(true);
+    quickActionsState.consumeAssistLaunch.mockResolvedValueOnce("app");
     for (const listener of quickActionsState.assistListeners) listener();
     await Promise.resolve();
-    expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(2);
+    expect(quickActionsState.openAssistThread).toHaveBeenLastCalledWith(false);
     consumeAssistLaunchOnNavigationReady();
     await flushReady();
     expect(quickActionsState.openAssistThread).toHaveBeenCalledTimes(2);

@@ -1,11 +1,11 @@
 import { requireOptionalNativeModule } from "expo";
 import { Platform } from "react-native";
 
+export type AndroidAssistLaunch = "gesture" | "app";
+
 interface AndroidLaunchIntentControls {
-  consumeLaunchIntent?(
-    kind: "url" | "shortcut" | "notification" | "assist",
-  ): Promise<boolean> | boolean;
-  holdsAssistantRole?(): boolean;
+  consumeLaunchIntent?(kind: "url" | "shortcut" | "notification"): Promise<boolean> | boolean;
+  consumeAssistLaunch?(): Promise<AndroidAssistLaunch | null>;
   addListener?(event: "onAssist", listener: () => void): { remove(): void };
 }
 
@@ -28,19 +28,15 @@ export async function consumeAndroidLaunchIntent(
 }
 
 const assistNative =
-  typeof native?.consumeLaunchIntent === "function" && typeof native.addListener === "function"
+  typeof native?.consumeAssistLaunch === "function" && typeof native.addListener === "function"
     ? native
     : null;
 
-export async function consumeAndroidAssistLaunch(): Promise<boolean> {
-  return (await assistNative?.consumeLaunchIntent?.("assist")) === true;
+export async function consumeAndroidAssistLaunch(): Promise<AndroidAssistLaunch | null> {
+  return (await assistNative?.consumeAssistLaunch?.()) ?? null;
 }
 
 export function addAndroidAssistListener(listener: () => void): () => void {
   const subscription = assistNative?.addListener?.("onAssist", listener);
   return () => subscription?.remove();
-}
-
-export function holdsAndroidAssistantRole(): boolean {
-  return native?.holdsAssistantRole?.() === true;
 }

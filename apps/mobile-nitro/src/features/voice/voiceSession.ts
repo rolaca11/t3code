@@ -284,8 +284,9 @@ class GlobalVoiceSession {
     detached.attach();
   }
 
-  private finishAfterPause(): void {
+  private finishAfterPause(heard: "pause" | "silence"): void {
     this.heardPause = null;
+    if (heard === "silence") return this.stop();
     if (this.snapshot.isDetached) this.sendsOnAttach = true;
     else if (this.queuePauseSend()) return;
     void this.controller?.stop();
@@ -303,9 +304,7 @@ class GlobalVoiceSession {
   }
 
   private canStart(rawAudio: boolean): boolean {
-    return this.deferred
-      ? canRecordDeferred() && this.deferred.mayRecord()
-      : canStartVoice(rawAudio);
+    return this.deferred ? canRecordDeferred() : canStartVoice(rawAudio);
   }
 
   stop(): void {
@@ -526,7 +525,8 @@ class GlobalVoiceSession {
     if (levelsChanged || elapsedSeconds !== this.snapshot.elapsedSeconds) {
       this.publish({ ...this.snapshot, levels, elapsedSeconds });
     }
-    if (this.heardPause?.(sample)) this.finishAfterPause();
+    const heard = this.heardPause?.(sample);
+    if (heard) this.finishAfterPause(heard);
   }
 
   private publish(next: VoiceInputSnapshot): void {

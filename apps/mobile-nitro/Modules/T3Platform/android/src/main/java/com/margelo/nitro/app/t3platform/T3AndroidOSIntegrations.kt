@@ -328,26 +328,24 @@ internal object T3AndroidIncomingShareStore {
 
 internal object T3AndroidAssistStore {
   private val lock = Any()
-  private var listener: Callback<() -> Unit>? = null
-  private var pending = false
+  private var listener: Callback<(byGesture: Boolean) -> Unit>? = null
+  private var pending: Boolean? = null
 
-  fun emit() {
+  fun emit(byGesture: Boolean) {
     val target = synchronized(lock) {
       val current = listener
-      if (current == null) pending = true
+      if (current == null) pending = byGesture
       current
     }
-    target?.callAndForget()
+    target?.callAndForget(byGesture)
   }
 
-  fun setListener(next: Callback<() -> Unit>?) {
-    val notifyNow = synchronized(lock) {
+  fun setListener(next: Callback<(byGesture: Boolean) -> Unit>?) {
+    val queued = synchronized(lock) {
       listener = next
-      val queued = next != null && pending
-      if (queued) pending = false
-      queued
+      if (next == null) null else pending.also { pending = null }
     }
-    if (notifyNow) next?.callAndForget()
+    if (queued != null) next?.callAndForget(queued)
   }
 }
 

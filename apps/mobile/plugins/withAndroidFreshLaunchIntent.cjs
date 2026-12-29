@@ -42,7 +42,10 @@ const LAUNCH_INTENT_METHOD = `
 
   override fun onNewIntent(intent: Intent) {
     val launchedFromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
-    if (intent.action == Intent.ACTION_ASSIST && !launchedFromHistory) setIntent(intent)
+    if (intent.action == Intent.ACTION_ASSIST && !launchedFromHistory) {
+      launchIntentConsumed = false
+      setIntent(intent)
+    }
     super.onNewIntent(intent)
   }
 `;

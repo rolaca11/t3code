@@ -1,0 +1,4 @@
+<voice-interaction-service xmlns:android="http://schemas.android.com/apk/res/android"
+  android:recognitionService="expo.modules.t3nativecontrols.T3AssistantRecognitionService"
+  android:sessionService="expo.modules.t3nativecontrols.T3AssistantSessionService"
+  android:supportsAssist="true" />

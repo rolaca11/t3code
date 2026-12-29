@@ -59,9 +59,9 @@ function screen(): string | undefined {
     : `${route.key}:${params?.environmentId}:${params?.threadId}`;
 }
 
-function showsScratchDraft(): boolean {
+function shownScratchDraft(): (() => boolean) | null {
   const route = topRoute();
-  if (!route || !isDraftThreadRoute(route)) return false;
+  if (!route || !isDraftThreadRoute(route)) return null;
   const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
   const { draft } = route.params as { readonly draft: NewTaskDraftRouteParams };
   const flowKey = newTaskFlowKey(route);
@@ -71,7 +71,7 @@ function showsScratchDraft(): boolean {
     environmentId: first(draft.environmentId),
     projectId: first(draft.projectId),
   };
-  return appAtomRegistry
+  const isScratch = appAtomRegistry
     .get(environmentProjects.projectsAtom)
     .some(
       (project) =>
@@ -79,9 +79,11 @@ function showsScratchDraft(): boolean {
         project.environmentId === shown.environmentId &&
         project.id === shown.projectId,
     );
+  const opened = screen();
+  return isScratch ? () => screen() === opened : null;
 }
 
-function openScratchDraft(project: EnvironmentProject): boolean {
+function openScratchDraft(project: EnvironmentProject): (() => boolean) | null {
   rootNavigationRef.dispatch(
     selectWorkspaceDetail({
       name: "Thread",
@@ -94,7 +96,7 @@ function openScratchDraft(project: EnvironmentProject): boolean {
       },
     }),
   );
-  return showsScratchDraft();
+  return shownScratchDraft();
 }
 
 export const assistThread = createAssistThread({
@@ -102,7 +104,7 @@ export const assistThread = createAssistThread({
   registry: appAtomRegistry,
   targetAtom: scratchThreadTargetAtom,
   screen,
-  showsScratchDraft,
+  shownScratchDraft,
   createProject: createScratchProject,
   whenNavigable: (navigate) => whenRootNavigationReady(() => threadSelectionDeferral.run(navigate)),
   openDraft: openScratchDraft,

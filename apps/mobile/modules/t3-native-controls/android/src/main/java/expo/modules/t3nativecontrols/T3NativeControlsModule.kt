@@ -1,7 +1,6 @@
 package expo.modules.t3nativecontrols
 
 import android.app.UiModeManager
-import android.app.role.RoleManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -45,7 +44,7 @@ class T3NativeControlsModule : Module() {
 
     AsyncFunction("consumeLaunchIntent", ::consumeLaunchIntent).runOnQueue(Queues.MAIN)
 
-    Function("holdsAssistantRole", ::holdsAssistantRole)
+    AsyncFunction("consumeAssistLaunch", ::consumeAssistLaunch).runOnQueue(Queues.MAIN)
 
     Events("onAssist")
 
@@ -170,10 +169,12 @@ class T3NativeControlsModule : Module() {
   private fun decompressText(data: ByteArray): String =
     GZIPInputStream(data.inputStream()).bufferedReader().use { it.readText() }
 
-  private fun holdsAssistantRole(): Boolean =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
-      appContext.reactContext?.getSystemService(RoleManager::class.java)
-        ?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+  private fun consumeAssistLaunch(): String? {
+    val activity = appContext.currentActivity
+    val launch = activity?.intent?.takeIf { it.action == Intent.ACTION_ASSIST } ?: return null
+    activity.intent = consumedLaunchIntent()
+    return if (launch.component?.className == ASSISTANT_GESTURE_ALIAS) "gesture" else "app"
+  }
 
   // Clears a consumed cold-start navigation intent so an in-process JS reload
   // (such as an expo-updates background restart) or activity recreation cannot reopen the same thread.
@@ -187,15 +188,17 @@ class T3NativeControlsModule : Module() {
       currentIntent.extras?.containsKey("google.message_id") == true
     )
     if (consumable) {
-      activity.intent = Intent(Intent.ACTION_MAIN)
-        .addCategory(Intent.CATEGORY_LAUNCHER)
-        .putExtra(EXTRA_LAUNCH_INTENT_CONSUMED, true)
+      activity.intent = consumedLaunchIntent()
     }
     return consumable
   }
 }
 
 private const val EXTRA_LAUNCH_INTENT_CONSUMED = "com.t3tools.t3code.LAUNCH_INTENT_CONSUMED"
+
+private fun consumedLaunchIntent(): Intent = Intent(Intent.ACTION_MAIN)
+  .addCategory(Intent.CATEGORY_LAUNCHER)
+  .putExtra(EXTRA_LAUNCH_INTENT_CONSUMED, true)
 
 internal fun isConsumableLaunchIntent(
   action: String?,
@@ -211,7 +214,6 @@ internal fun isConsumableLaunchIntent(
       (action == Intent.ACTION_VIEW || action == "android.nfc.action.NDEF_DISCOVERED")
   }
   "shortcut" -> action == "expo.modules.quickactions.SHORTCUT"
-  "assist" -> action == Intent.ACTION_ASSIST
   "notification" -> {
     val host = dataString?.let { Uri.parse(it).host }
     hasNotification &&

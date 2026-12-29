@@ -50,10 +50,15 @@ const scratchThreadTargetAtom = Atom.make((get) =>
 
 const activeRoute = () => appAtomRegistry.get(activeNavigationRouteAtom);
 
-function showsScratchDraft(): boolean {
-  if (activeRoute().name !== "NewChat") return false;
+function showsCurrentDraft(): () => boolean {
+  const threadId = appAtomRegistry.get(newChatDraftAtom)?.threadId;
+  return () => appAtomRegistry.get(newChatDraftAtom)?.threadId === threadId;
+}
+
+function shownScratchDraft(): (() => boolean) | null {
+  if (activeRoute().name !== "NewChat") return null;
   const draft = appAtomRegistry.get(newChatDraftAtom);
-  return appAtomRegistry
+  const isScratch = appAtomRegistry
     .get(environmentProjects.projectsAtom)
     .some(
       (project) =>
@@ -61,6 +66,7 @@ function showsScratchDraft(): boolean {
         project.environmentId === draft?.environmentId &&
         project.id === draft.projectId,
     );
+  return isScratch ? showsCurrentDraft() : null;
 }
 
 export const assistThread = createAssistThread({
@@ -74,13 +80,13 @@ export const assistThread = createAssistThread({
       name === "NewChat" ? appAtomRegistry.get(newChatDraftAtom)?.threadId : threadRef?.threadId;
     return `${name}:${threadRef?.environmentId}:${threadId}`;
   },
-  showsScratchDraft,
+  shownScratchDraft,
   createProject: createScratchProject,
   whenNavigable: whenRootNavigationReady,
   openDraft: (project) => {
     beginScratchNewChat(project);
     openNewChatWithDraft();
-    return !newChatWasRefused();
+    return newChatWasRefused() ? null : showsCurrentDraft();
   },
   onStillWaiting: showScratchWaiting,
   onUnavailable: () => {

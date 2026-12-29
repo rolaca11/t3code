@@ -1572,7 +1572,7 @@ export const Composer = memo(function Composer(props: {
     const queued = queuedFollowUp.current;
     if (!dictation.takeQueuedSend()) return;
     queuedFollowUp.current = null;
-    if (queued !== null && queued.draftKey !== draftKey) return;
+    if (queued ? queued.draftKey !== draftKey : props.isScratchDraft !== true) return;
     void send(queued?.followUp);
   });
   // Wait until the render includes both the voice result and any late imports.

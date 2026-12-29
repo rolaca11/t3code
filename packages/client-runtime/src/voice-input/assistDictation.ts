@@ -14,7 +14,6 @@ export interface DetachedVoiceTarget {
   readonly ownerKey: string;
   readonly detached: {
     readonly attach: () => void;
-    readonly mayRecord: () => boolean;
     readonly maySend: () => boolean;
   };
   readonly open: () => void;
@@ -38,7 +37,8 @@ export interface AssistDictation {
   readonly begin: (open: () => void) => void;
   readonly state: () => "off" | "needs-draft" | "done";
   readonly spoken: () => Promise<void>;
-  readonly settleSend: (sends: boolean) => void;
+  readonly allowSend: (showsDraft: () => boolean) => void;
+  readonly blockSend: () => void;
   readonly drop: () => void;
 }
 
@@ -47,25 +47,17 @@ let nextRecording = 0;
 export function createAssistDictation(input: {
   readonly registry: AtomRegistry.AtomRegistry;
   readonly readyAtom: Atom.Atom<boolean>;
-  readonly holdsAssistantRole: () => boolean;
   readonly session: () => DetachedVoiceSession;
 }): AssistDictation {
   let run: {
     readonly target: DetachedVoiceTarget;
     readonly waiting: AbortController;
     started: boolean;
-    sends: boolean | null;
+    showsDraft: (() => boolean) | null;
+    sendBlocked: boolean;
   } | null = null;
 
-  const holdsRole = () => {
-    try {
-      return input.holdsAssistantRole();
-    } catch {
-      return false;
-    }
-  };
-  const mayRecord = () =>
-    !voiceInputBlocksSubmission(input.session().getSnapshot().state) && holdsRole();
+  const isBusy = () => voiceInputBlocksSubmission(input.session().getSnapshot().state);
   const state = () => {
     if (run === null) return "off";
     if (!run.started) return "needs-draft";
@@ -103,19 +95,19 @@ export function createAssistDictation(input: {
     begin(open) {
       if (state() === "needs-draft") return;
       end();
-      if (!mayRecord()) return;
+      if (isBusy()) return;
       const ownerKey = `assist:${++nextRecording}`;
       const attached = Promise.withResolvers<void>();
       const own: NonNullable<typeof run> = {
         waiting: new AbortController(),
         started: false,
-        sends: null,
+        showsDraft: null,
+        sendBlocked: false,
         target: {
           ownerKey,
           detached: {
             attach: attached.resolve,
-            mayRecord: holdsRole,
-            maySend: () => own.sends === true,
+            maySend: () => !own.sendBlocked && own.showsDraft?.() === true,
           },
           open,
           readDraft: () => ({ ownerKey, text: "", selection: { start: 0, end: 0 } }),
@@ -140,14 +132,17 @@ export function createAssistDictation(input: {
         .catch(() => false)
         .then((ready) => {
           if (run !== own) return;
-          if (!ready || !mayRecord()) return end();
+          if (!ready || isBusy()) return end();
           own.started = true;
           void input.session().start(own.target);
           if (state() === "done") end();
         });
     },
-    settleSend(sends) {
-      if (run) run.sends ??= sends;
+    allowSend(showsDraft) {
+      if (run) run.showsDraft = showsDraft;
+    },
+    blockSend() {
+      if (run) run.sendBlocked = true;
     },
     drop() {
       if (run?.started) {

@@ -21,7 +21,8 @@ function pausedAt(
           bump: -2,
         }[kind];
         durationMillis += 100;
-        if (heardPause({ durationMillis, metering })) return durationMillis;
+        const heard = heardPause({ durationMillis, metering });
+        if (heard) return `${heard} at ${durationMillis}`;
       }
     }
   }
@@ -36,7 +37,7 @@ it.each([-160, -55, -42])("stops after two seconds of quiet with noise at %s dB"
       ["speech", 2_000],
       ["quiet", 5_000],
     ]),
-  ).toBe(17_400);
+  ).toBe("pause at 17400");
 });
 
 it("does not take soft speech after a bump, or audio it missed, for a pause", () => {
@@ -56,12 +57,13 @@ it("does not take soft speech after a bump, or audio it missed, for a pause", ()
   ).toBeNull();
 });
 
-it("does not stop before anyone has spoken", () => {
+it.each([-50, -30])("gives up after ten seconds of nothing but noise at %s dB", (noise) => {
   expect(
-    pausedAt(-50, [
-      ["quiet", 5_000],
+    pausedAt(noise, [
+      ["quiet", 400],
+      ["missed", 500],
       ["bump", 100],
       ["quiet", 20_000],
     ]),
-  ).toBeNull();
+  ).toBe("silence at 10000");
 });

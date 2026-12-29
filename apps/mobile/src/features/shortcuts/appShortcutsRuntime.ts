@@ -195,14 +195,10 @@ export function installAppShortcuts(navigate: (href: string) => void): () => voi
     };
   }
 
-  const openAssist = () => {
-    if (disposed) return;
-    void assistThread.open();
-  };
   const openLaunch = () => {
     void consumeAndroidAssistLaunch().then(
       (launched) => {
-        if (launched) openAssist();
+        if (launched !== null && !disposed) void assistThread.open(launched === "gesture");
       },
       (error: unknown) => {
         console.warn("[app-shortcuts] failed to consume launch assist intent", error);

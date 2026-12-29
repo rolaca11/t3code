@@ -84,7 +84,7 @@ export function installAppShortcuts(): () => void {
     });
   } catch {}
   try {
-    platform.setAssistListener(() => void assistThread.open());
+    platform.setAssistListener((byGesture) => void assistThread.open(byGesture));
   } catch {}
 
   let unsubscribeThread: (() => void) | null = null;

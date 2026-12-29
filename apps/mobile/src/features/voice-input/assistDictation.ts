@@ -3,7 +3,6 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 
 import { isAppActive, subscribeAppState } from "../../lib/appState";
-import { holdsAndroidAssistantRole } from "../../native/androidLaunchIntent";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { mobilePreferencesAtom } from "../../state/preferences";
 import { voiceGrantReadyAtom } from "./voiceDestination";
@@ -23,6 +22,5 @@ const readyAtom = Atom.make((get) => {
 export const assistDictation = createAssistDictation({
   registry: appAtomRegistry,
   readyAtom,
-  holdsAssistantRole: holdsAndroidAssistantRole,
   session: () => appAtomRegistry.get(voiceInputAtom).session,
 });

@@ -30,6 +30,7 @@ export function useVoiceInputController(input: {
   readonly recordingHandler?: VoiceInputTarget["recordingHandler"];
   readonly takesDetachedRecording?: boolean;
   readonly sendAfterPause?: VoiceInputTarget["sendAfterPause"];
+  readonly waitToSend?: (signal: AbortSignal) => Promise<unknown>;
   readonly onChangeDraftMessage: (value: string, selection: ComposerEditorSelection) => void;
   readonly onChangeSelection: (selection: ComposerEditorSelection) => void;
 }) {
@@ -84,10 +85,20 @@ export function useVoiceInputController(input: {
           (ownsDraft() ? latestInput.current : captured).readSelection?.() ?? captured.selection,
       ),
       readResetGeneration: captured.readResetGeneration,
-      waitForDraft: captured.waitForDraft,
+      waitForDraft: async (signal) => {
+        await captured.waitForDraft?.(signal);
+        if (session.isDeferred && session.getSnapshot().pendingSendOwnerKey === ownerKey)
+          await latestInput.current.waitToSend?.(signal);
+      },
       label: captured.label,
       recordingHandler: captured.recordingHandler ?? null,
-      sendAfterPause: () => (ownsDraft() ? (latestInput.current.sendAfterPause?.() ?? null) : null),
+      sendAfterPause: () => {
+        const send = ownsDraft() ? latestInput.current.sendAfterPause?.() : null;
+        if (!send) return null;
+        return () => {
+          if (ownsDraft() && latestInput.current.takesDetachedRecording) send();
+        };
+      },
       open: () => {
         // The inspector's private stack can still report its thread after the pane closes.
         const root = rootNavigationRef.getRootState();

@@ -9,7 +9,6 @@ function setup(options: { readonly ready?: boolean; readonly phase?: VoiceInputP
   const registry = AtomRegistry.make();
   const readyAtom = Atom.make(options.ready ?? true).pipe(Atom.keepAlive);
   const app = {
-    holdsRole: (): boolean => true,
     phase: options.phase ?? ("idle" as VoiceInputPhase),
     ownerKey: null as string | null,
     isDetached: false,
@@ -24,7 +23,6 @@ function setup(options: { readonly ready?: boolean; readonly phase?: VoiceInputP
   const dictation = createAssistDictation({
     registry,
     readyAtom,
-    holdsAssistantRole: () => app.holdsRole(),
     session: () => ({
       start: async (target) => {
         started.push(target);
@@ -105,20 +103,20 @@ describe("assist dictation", () => {
     expect(dictation.state()).toBe("needs-draft");
   });
 
-  it("checks the assistant role again when the microphone opens", async () => {
-    const { app, dictation, setReady, started } = setup({ ready: false });
+  it("sends only from the draft it opened, and never after a warning", async () => {
+    const { dictation, recording } = setup();
     dictation.begin(() => {});
-    const ended = dictation.spoken();
-    expect(dictation.state()).toBe("needs-draft");
-    app.holdsRole = () => {
-      throw new TypeError("holdsAssistantRole is not a function");
-    };
-    setReady();
-    await ended;
-    expect(started).toEqual([]);
-    expect(dictation.state()).toBe("off");
-    dictation.begin(() => {});
-    expect(dictation.state()).toBe("off");
+    const { maySend } = (await recording).detached;
+    expect(maySend()).toBe(false);
+    let shown = true;
+    dictation.allowSend(() => shown);
+    expect(maySend()).toBe(true);
+    shown = false;
+    expect(maySend()).toBe(false);
+    shown = true;
+    dictation.blockSend();
+    dictation.allowSend(() => shown);
+    expect(maySend()).toBe(false);
   });
 
   it("records again after a recording that failed before a draft took it", async () => {

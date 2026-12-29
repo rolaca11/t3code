@@ -34,6 +34,7 @@ export async function showScratchWaiting(): Promise<void> {
 
 export async function createScratchProject(
   environmentId: EnvironmentId,
+  signal?: AbortSignal,
 ): Promise<EnvironmentProject | null> {
   const result = await runAtomCommand(
     appAtomRegistry,
@@ -42,7 +43,7 @@ export async function createScratchProject(
     { reportFailure: false },
   );
   if (result._tag === "Success") return result.value;
-  if (isAtomCommandInterrupted(result)) return null;
+  if (isAtomCommandInterrupted(result) || signal?.aborted) return null;
   const m = await getMessages();
   const error = squashAtomCommandFailure(result);
   Dialog.alert(

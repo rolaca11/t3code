@@ -150,7 +150,7 @@ describe("global voice input", () => {
     const waiting = Promise.withResolvers<void>();
     await session.start({
       ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
-      detached: { attach: waiting.resolve, mayRecord: () => true, maySend: () => false },
+      detached: { attach: waiting.resolve, maySend: () => false },
       waitForDraft: () => waiting.promise,
     });
     expect(recorder.record).toHaveBeenCalledOnce();
@@ -169,6 +169,7 @@ describe("global voice input", () => {
     "before the draft opens",
     "in an empty draft",
     "in a filled draft",
+    "in another draft",
     "microphone button",
   ])("handles a pause after speech (%s)", async (where) => {
     vi.useFakeTimers();
@@ -207,7 +208,6 @@ describe("global voice input", () => {
           ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
           detached: {
             attach: waiting.resolve,
-            mayRecord: () => true,
             maySend: () => where !== "in another draft",
           },
           waitForDraft: () => waiting.promise,
@@ -235,21 +235,6 @@ describe("global voice input", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  it("does not open the microphone when the assistant role is lost while preparing", async () => {
-    let assistant = true;
-    const { session, recorder } = createSession({
-      configureRecording: async () => {
-        assistant = false;
-      },
-    });
-    await session.start({
-      ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
-      detached: { attach: () => {}, mayRecord: () => assistant, maySend: () => false },
-    });
-    expect(recorder.record).not.toHaveBeenCalled();
-    expect(session.controller.currentState.phase).toBe("idle");
   });
 
   it("appends to the starting draft after its screen leaves and another draft opens", async () => {
