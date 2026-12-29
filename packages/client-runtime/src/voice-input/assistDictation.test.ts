@@ -90,6 +90,18 @@ describe("assist dictation", () => {
     expect(dictation.state()).toBe("off");
   });
 
+  it("records again after a recording that failed before a draft took it", async () => {
+    const { app, dictation, recording, started } = setup();
+    dictation.begin(() => {});
+    await recording;
+    Object.assign(app, { phase: "error", isDetached: false });
+    expect(dictation.state()).toBe("off");
+    dictation.begin(() => {});
+    expect(dictation.state()).toBe("needs-draft");
+    dictation.drop();
+    expect(started).toHaveLength(1);
+  });
+
   it("leaves a running dictation alone", () => {
     const { app, dictation, started } = setup({ phase: "recording" });
     dictation.begin(() => {});

@@ -838,6 +838,8 @@
   "45befddbe5a8053c": "No se pudo abrir el enlace",
   "82527dc19c9b951d": "No se pudieron cargar los borradores, así que no se añadió el prompt.",
   "3a2e817f94fbcc10": "Ningún entorno conectado ofrece hilos sin proyecto.",
+  "b89a5e5ddc60d7ce": "Esperando un entorno",
+  "fd000aeb34f71f34": "Tu grabación se conserva hasta que se conecte un entorno y luego pasa a un hilo nuevo. Si antes abres otra pantalla, vuelve a usar el gesto del asistente para ir a ese hilo.",
   "3e3a40cbf9002768": "No se pudo clonar",
   "99d14fc7983cfb3c": "Primero conecta un entorno.",
   "5154426f23880dcf": "El prompt se abre en una tarea nueva cuando empieza el clon.",

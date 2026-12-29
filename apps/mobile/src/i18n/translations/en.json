@@ -838,6 +838,8 @@
   "45befddbe5a8053c": "Could not open link",
   "82527dc19c9b951d": "Drafts could not be loaded, so the prompt was not added.",
   "3a2e817f94fbcc10": "No connected environment offers threads without a project.",
+  "b89a5e5ddc60d7ce": "Waiting for an environment",
+  "fd000aeb34f71f34": "Your recording is kept until an environment connects, then it goes into a new thread. If you open another screen first, use the assistant gesture again to go to that thread.",
   "3e3a40cbf9002768": "Could not clone",
   "99d14fc7983cfb3c": "Connect an environment first.",
   "5154426f23880dcf": "The prompt opens in a new task once the clone starts.",

@@ -838,6 +838,8 @@
   "45befddbe5a8053c": "Link konnte nicht geöffnet werden",
   "82527dc19c9b951d": "Entwürfe konnten nicht geladen werden, daher wurde der Prompt nicht hinzugefügt.",
   "3a2e817f94fbcc10": "Keine verbundene Umgebung bietet Threads ohne Projekt an.",
+  "b89a5e5ddc60d7ce": "Warten auf eine Umgebung",
+  "fd000aeb34f71f34": "Deine Aufnahme bleibt erhalten, bis eine Umgebung verbunden ist, und kommt dann in einen neuen Thread. Wenn du vorher einen anderen Bildschirm öffnest, verwende die Assistentengeste erneut, um zu diesem Thread zu gelangen.",
   "3e3a40cbf9002768": "Klonen fehlgeschlagen",
   "99d14fc7983cfb3c": "Verbinde zuerst eine Umgebung.",
   "5154426f23880dcf": "Der Prompt öffnet sich in einer neuen Aufgabe, sobald das Klonen beginnt.",

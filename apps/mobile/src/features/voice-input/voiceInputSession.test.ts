@@ -150,7 +150,7 @@ describe("global voice input", () => {
     const waiting = Promise.withResolvers<void>();
     await session.start({
       ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
-      detached: { attach: waiting.resolve },
+      detached: { attach: waiting.resolve, mayRecord: () => true },
       waitForDraft: () => waiting.promise,
     });
     expect(recorder.record).toHaveBeenCalledOnce();
@@ -162,6 +162,21 @@ describe("global voice input", () => {
     expect(session.getSnapshot()).toMatchObject({ ownerKey: "draft", isDetached: false });
     await stopped;
     expect(commit).toHaveBeenCalledWith("Note: spoken text", expect.anything(), expect.anything());
+    expect(session.controller.currentState.phase).toBe("idle");
+  });
+
+  it("does not open the microphone when the assistant role is lost while preparing", async () => {
+    let assistant = true;
+    const { session, recorder } = createSession({
+      configureRecording: async () => {
+        assistant = false;
+      },
+    });
+    await session.start({
+      ...createVoiceInputTarget("assist:1", () => "", vi.fn(), { start: 0, end: 0 }),
+      detached: { attach: () => {}, mayRecord: () => assistant },
+    });
+    expect(recorder.record).not.toHaveBeenCalled();
     expect(session.controller.currentState.phase).toBe("idle");
   });
 

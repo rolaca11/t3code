@@ -2,7 +2,8 @@ import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   cancelEnvironmentSpeechModelDownload,
-  createDeferredTranscriber,
+  createDeferredConnectionTranscriber,
+  createVoiceConnectionStateAtoms,
   getCloudSpeechKeys,
   getCloudSpeechModels,
   getEnvironmentSpeechModels,
@@ -17,10 +18,8 @@ import {
   transcribeEnvironmentPcm,
   unloadEnvironmentSpeechModel,
   VoiceTranscriptionError,
-  waitForAtom,
   type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { VoiceTranscriptionDestination } from "@t3tools/contracts/settings";
 import type { SettingsSecretValue } from "@t3tools/contracts/settingsSecretValue";
@@ -34,8 +33,6 @@ import { T3Voice } from "app-t3voice";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
-import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -52,10 +49,10 @@ import { translatableMessage } from "@t3tools/client-runtime/errors";
 import { onAppStateChange } from "../platform/deviceSignals.ts";
 import { platformFetch } from "../platform/globals.ts";
 import { randomUUID } from "../platform/native.ts";
-import { environmentPresentations } from "./environments.ts";
+import { environmentCatalog, environmentPresentations } from "./environments.ts";
 import { preferencesAtom } from "./preferences.ts";
 import { appAtomRegistry } from "./registry.ts";
-import { environmentSession, sessionHasScope } from "./server.ts";
+import { environmentSession } from "./server.ts";
 
 let nativeVoice: T3Voice | undefined;
 export const getNativeVoice = (): T3Voice => (nativeVoice ??= new T3Voice());
@@ -124,29 +121,30 @@ export function pendingCloudVoiceChoice(
   };
 }
 
-const makeVoiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscription") =>
-  Atom.family((environmentId: EnvironmentId) =>
+const makeVoiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscription") => {
+  const stateAtom = createVoiceConnectionStateAtoms({
+    capability,
+    catalogValueAtom: environmentCatalog.catalogValueAtom,
+    presentationAtom: environmentPresentations.presentationAtom,
+    sessionStateAtom: environmentSession.sessionStateAtom,
+    preparedConnectionValueAtom: environmentSession.preparedConnectionValueAtom,
+  });
+  const connectionAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): PreparedConnection | null => {
-      const presentation = get(environmentPresentations.presentationAtom(environmentId));
-      if (
-        presentation?.connection.phase !== "connected" ||
-        presentation.serverConfig?.environment.capabilities[capability] !== true ||
-        !sessionHasScope(
-          get(environmentSession.sessionStateAtom(environmentId)),
-          AuthOrchestrationOperateScope,
-        )
-      ) {
-        return null;
-      }
-      return Option.getOrNull(get(environmentSession.preparedConnectionValueAtom(environmentId)));
+      const state = get(stateAtom(environmentId));
+      return typeof state === "string" ? null : state;
     }).pipe(Atom.withLabel(`nitro:${capability}-connection:${environmentId}`)),
   );
+  return { stateAtom, connectionAtom };
+};
+const voiceConnections = makeVoiceConnections("voiceTranscription");
+const cloudVoiceConnections = makeVoiceConnections("cloudVoiceTranscription");
 
 /** The environment's prepared connection while it can run local speech models for this session. */
-export const voiceConnectionAtom = makeVoiceConnections("voiceTranscription");
+export const voiceConnectionAtom = voiceConnections.connectionAtom;
 
 /** The environment's prepared connection while it can proxy cloud speech transcription. */
-export const cloudVoiceConnectionAtom = makeVoiceConnections("cloudVoiceTranscription");
+export const cloudVoiceConnectionAtom = cloudVoiceConnections.connectionAtom;
 
 function refreshOnActive(refresh: () => void) {
   return onAppStateChange((state) => {
@@ -288,10 +286,12 @@ function makeEnvironmentTranscriber(
 
 function grantConnection({ destination }: VoiceGrant) {
   const cloud = destination.kind === "cloud" ? destination : undefined;
-  const connectionAtom = (cloud ? cloudVoiceConnectionAtom : voiceConnectionAtom)(
-    destination.environmentId,
-  );
-  return { cloud, connectionAtom };
+  const connections = cloud ? cloudVoiceConnections : voiceConnections;
+  return {
+    cloud,
+    connectionAtom: connections.connectionAtom(destination.environmentId),
+    stateAtom: connections.stateAtom(destination.environmentId),
+  };
 }
 
 function grantTranscriber(
@@ -308,16 +308,11 @@ function grantTranscriber(
 }
 
 export function createDeferredGrantTranscriber(grant: VoiceGrant): VoiceTranscriber {
-  const { connectionAtom } = grantConnection(grant);
-  return createDeferredTranscriber(async ({ signal }) => {
-    const connection = await waitForAtom(
-      appAtomRegistry,
-      connectionAtom,
-      Predicate.isNotNull,
-      signal,
-    );
-    return grantTranscriber(appAtomRegistry, grant, connection);
-  }, "after-recording");
+  return createDeferredConnectionTranscriber(
+    appAtomRegistry,
+    grantConnection(grant).stateAtom,
+    (connection) => grantTranscriber(appAtomRegistry, grant, connection),
+  );
 }
 
 // null selects on-device; a grant with no usable transcriber must never fall back silently.

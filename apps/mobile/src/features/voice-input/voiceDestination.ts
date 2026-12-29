@@ -1,7 +1,6 @@
 import { translatableMessage } from "@t3tools/client-runtime/errors";
 import { msg } from "gt-react-native";
 
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { VoiceTranscriptionDestination } from "@t3tools/contracts/settings";
 import {
@@ -10,7 +9,8 @@ import {
   DEFAULT_SPEECH_TRANSCRIPTION_OPTIONS,
 } from "@t3tools/contracts/speech";
 import {
-  createDeferredTranscriber,
+  createDeferredConnectionTranscriber,
+  createVoiceConnectionStateAtoms,
   getEnvironmentSpeechModels,
   getCloudSpeechKeys,
   getCloudSpeechModels,
@@ -20,7 +20,6 @@ import {
   prewarmEnvironmentSpeech,
   transcribeEnvironmentPcm,
   VoiceTranscriptionError,
-  waitForAtom,
   type VoiceTranscriber,
 } from "@t3tools/client-runtime/voice-input";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -28,8 +27,6 @@ import type * as HttpClient from "effect/http/HttpClient";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import { voiceM4aMode, effectiveSpeechLanguage } from "@t3tools/shared/speech";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -39,7 +36,8 @@ import { fetch as expoFetch } from "expo/fetch";
 
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentPresentations } from "../../state/presentation";
-import { environmentSession, sessionHasScope } from "../../state/session";
+import { environmentSession } from "../../state/session";
+import { environmentCatalog } from "../../connection/catalog";
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { uuidv4 } from "../../lib/uuid";
 import { createEnvironmentTranscriber } from "./environmentTranscriber";
@@ -115,25 +113,27 @@ export function decodeRecording(uri: string) {
   return native.decodeRecording(uri);
 }
 
-const voiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscription") =>
-  Atom.family((id: EnvironmentId) =>
+const makeVoiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscription") => {
+  const stateAtom = createVoiceConnectionStateAtoms({
+    capability,
+    catalogValueAtom: environmentCatalog.catalogValueAtom,
+    presentationAtom: environmentPresentations.presentationAtom,
+    sessionStateAtom: environmentSession.sessionStateAtom,
+    preparedConnectionValueAtom: environmentSession.preparedConnectionValueAtom,
+  });
+  const connectionAtom = Atom.family((id: EnvironmentId) =>
     Atom.make((get) => {
-      const environment = get(environmentPresentations.presentationAtom(id));
-      if (
-        !hasEnvironmentVoiceCapture ||
-        environment?.connection.phase !== "connected" ||
-        !environment.serverConfig?.environment.capabilities[capability] ||
-        !sessionHasScope(
-          get(environmentSession.sessionStateAtom(id)),
-          AuthOrchestrationOperateScope,
-        )
-      )
-        return null;
-      return Option.getOrNull(get(environmentSession.preparedConnectionValueAtom(id)));
+      if (!hasEnvironmentVoiceCapture) return null;
+      const state = get(stateAtom(id));
+      return typeof state === "string" ? null : state;
     }),
   );
-export const voiceConnectionAtom = voiceConnections("voiceTranscription");
-export const cloudVoiceConnectionAtom = voiceConnections("cloudVoiceTranscription");
+  return { stateAtom, connectionAtom };
+};
+const voiceConnections = makeVoiceConnections("voiceTranscription");
+const cloudVoiceConnections = makeVoiceConnections("cloudVoiceTranscription");
+export const voiceConnectionAtom = voiceConnections.connectionAtom;
+export const cloudVoiceConnectionAtom = cloudVoiceConnections.connectionAtom;
 
 // React Native's XMLHttpRequest fetch follows redirects. Expo's native transport honors redirect: "error".
 export function runSpeech<A, E>(
@@ -283,10 +283,12 @@ export const voiceSpeechBenchmarksAtom = Atom.family((id: EnvironmentId) =>
 
 function grantConnection({ destination }: VoiceGrant) {
   const cloud = destination.kind === "cloud" ? destination : undefined;
-  const connectionAtom = (cloud ? cloudVoiceConnectionAtom : voiceConnectionAtom)(
-    destination.environmentId,
-  );
-  return { cloud, connectionAtom };
+  const connections = cloud ? cloudVoiceConnections : voiceConnections;
+  return {
+    cloud,
+    connectionAtom: connections.connectionAtom(destination.environmentId),
+    stateAtom: connections.stateAtom(destination.environmentId),
+  };
 }
 
 function grantTranscriber(
@@ -306,11 +308,11 @@ export function createDeferredGrantTranscriber(
   registry: AtomRegistry.AtomRegistry,
   grant: VoiceGrant,
 ): VoiceTranscriber {
-  const { connectionAtom } = grantConnection(grant);
-  return createDeferredTranscriber(async ({ signal }) => {
-    const connection = await waitForAtom(registry, connectionAtom, Predicate.isNotNull, signal);
-    return grantTranscriber(registry, grant, connection);
-  }, "after-recording");
+  return createDeferredConnectionTranscriber(
+    registry,
+    grantConnection(grant).stateAtom,
+    (connection) => grantTranscriber(registry, grant, connection),
+  );
 }
 
 // null selects on-device; a grant with no usable transcriber must never fall back.

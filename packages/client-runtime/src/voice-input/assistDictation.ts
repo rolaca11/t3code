@@ -12,7 +12,7 @@ import {
 
 export interface DetachedVoiceTarget {
   readonly ownerKey: string;
-  readonly detached: { readonly attach: () => void };
+  readonly detached: { readonly attach: () => void; readonly mayRecord: () => boolean };
   readonly open: () => void;
   readonly readDraft: () => VoiceDraftSnapshot;
   readonly commitDraft: () => void;
@@ -51,19 +51,22 @@ export function createAssistDictation(input: {
     started: boolean;
   } | null = null;
 
-  const mayRecord = () => {
-    if (voiceInputBlocksSubmission(input.session().getSnapshot().state)) return false;
+  const holdsRole = () => {
     try {
       return input.holdsAssistantRole();
     } catch {
       return false;
     }
   };
+  const mayRecord = () =>
+    !voiceInputBlocksSubmission(input.session().getSnapshot().state) && holdsRole();
   const state = () => {
     if (run === null) return "off";
     if (!run.started) return "needs-draft";
-    const { ownerKey, isDetached } = input.session().getSnapshot();
-    return isDetached && ownerKey === run.target.ownerKey ? "needs-draft" : "done";
+    const { state: voice, ownerKey, isDetached } = input.session().getSnapshot();
+    if (ownerKey !== run.target.ownerKey) return "done";
+    if (isDetached) return "needs-draft";
+    return voice.phase === "error" ? "off" : "done";
   };
   const end = () => {
     run?.waiting.abort();
@@ -87,7 +90,7 @@ export function createAssistDictation(input: {
         started: false,
         target: {
           ownerKey,
-          detached: { attach: attached.resolve },
+          detached: { attach: attached.resolve, mayRecord: holdsRole },
           open,
           readDraft: () => ({ ownerKey, text: "", selection: { start: 0, end: 0 } }),
           commitDraft: () => {},

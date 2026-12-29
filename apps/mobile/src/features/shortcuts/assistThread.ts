@@ -15,7 +15,11 @@ import { workspaceConnections } from "../../state/workspace";
 import { threadSelectionDeferral } from "../layout/deferred-navigation";
 import { selectWorkspaceDetail } from "../layout/workspace/workspace-detail-selection";
 import { newTaskFlowKey, readNewTaskFlowState } from "../threads/new-task-flow-state";
-import { createScratchProject, showScratchUnavailable } from "../threads/scratch-project";
+import {
+  createScratchProject,
+  showScratchUnavailable,
+  showScratchWaiting,
+} from "../threads/scratch-project";
 import {
   draftRouteIdentity,
   isDraftThreadRoute,
@@ -94,6 +98,7 @@ export const assistThread = createAssistThread({
   createProject: createScratchProject,
   whenNavigable: (navigate) => whenRootNavigationReady(() => threadSelectionDeferral.run(navigate)),
   openDraft: openScratchDraft,
+  onStillWaiting: () => void showScratchWaiting(),
   onUnavailable: () => {
     if (appAtomRegistry.get(workspaceConnections.environmentsAtom).length > 0) {
       void showScratchUnavailable();

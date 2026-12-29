@@ -838,6 +838,8 @@
   "45befddbe5a8053c": "Não foi possível abrir o link",
   "82527dc19c9b951d": "Não foi possível carregar os rascunhos, então o prompt não foi adicionado.",
   "3a2e817f94fbcc10": "Nenhum ambiente conectado oferece threads sem projeto.",
+  "b89a5e5ddc60d7ce": "Aguardando um ambiente",
+  "fd000aeb34f71f34": "Sua gravação é mantida até que um ambiente se conecte e depois vai para uma nova thread. Se você abrir outra tela antes disso, use o gesto do assistente novamente para ir para essa thread.",
   "3e3a40cbf9002768": "Não foi possível clonar",
   "99d14fc7983cfb3c": "Conecte um ambiente primeiro.",
   "5154426f23880dcf": "O prompt abre em uma nova tarefa assim que a clonagem começar.",

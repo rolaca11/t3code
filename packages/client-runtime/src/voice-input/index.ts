@@ -51,6 +51,10 @@ export {
 export { createAssistDictation, type DetachedVoiceTarget } from "./assistDictation.ts";
 export { createAssistThread } from "./assistThread.ts";
 export { createDeferredTranscriber } from "./deferredTranscriber.ts";
+export {
+  createDeferredConnectionTranscriber,
+  createVoiceConnectionStateAtoms,
+} from "./voiceConnection.ts";
 export { waitForAtom } from "./waitForAtom.ts";
 export { openSpeechStream } from "./stream.ts";
 export {

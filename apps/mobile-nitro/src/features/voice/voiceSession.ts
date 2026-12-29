@@ -40,7 +40,6 @@ import {
   preferredMicrophoneInput,
   rememberMicrophones,
 } from "./microphonePriority.ts";
-import type { VoiceGrant } from "./voiceGrantStorage.ts";
 import { resolvePendingVoiceSend } from "./voiceInputPresentation.ts";
 
 const LEVEL_COUNT = 128;
@@ -136,6 +135,7 @@ const appleTranscriber: VoiceTranscriber = {
 export type VoiceInputTarget = {
   readonly ownerKey: string;
   readonly label?: string;
+  readonly open?: () => void;
   readonly readDraft: () => VoiceDraftSnapshot | null;
   readonly waitForDraft?: DetachedVoiceTarget["waitForDraft"];
   readonly commitDraft: (text: string, selection: VoiceDraftSnapshot["selection"]) => void;
@@ -206,13 +206,13 @@ class GlobalVoiceSession {
   private controller: VoiceInputController | null = null;
   private target: VoiceInputTarget | null = null;
   private recordingKey: string | null = null;
-  private deferred = false;
-  private deferredGrant: VoiceGrant | null = null;
+  private deferred: DetachedVoiceTarget["detached"] | null = null;
   private snapshot: VoiceInputSnapshot = EMPTY_SNAPSHOT;
   private readonly listeners = new Set<() => void>();
   private meteringTimer: ReturnType<typeof setInterval> | null = null;
   private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private unsubscribeRoute: (() => void) | null = null;
+  private unsubscribeGrant: (() => void) | null = null;
   private unsubscribeRawAudio: (() => void) | null = null;
   private unsubscribeDictation: (() => void) | null = null;
   private unsubscribeAppState: (() => void) | null = null;
@@ -249,11 +249,14 @@ class GlobalVoiceSession {
 
   start(target: VoiceInputTarget): Promise<void> {
     const rawAudio = Boolean(target.recordingHandler);
-    const deferred = target.detached !== undefined;
-    if (!(deferred ? canRecordDeferred() : canStartVoice(rawAudio))) return Promise.resolve();
     const controller = this.ensureController();
     if (voiceInputBlocksSubmission(controller.currentState)) return Promise.resolve();
-    this.deferred = deferred;
+    const { deferred } = this;
+    this.deferred = target.detached ?? null;
+    if (!this.canStart(rawAudio)) {
+      this.deferred = deferred;
+      return Promise.resolve();
+    }
     if (target.ownerKey !== this.target?.ownerKey) this.recordingKey = target.ownerKey;
     this.target = target;
     this.setPendingSend(null);
@@ -272,6 +275,12 @@ class GlobalVoiceSession {
       isDetached: false,
     });
     detached.attach();
+  }
+
+  private canStart(rawAudio: boolean): boolean {
+    return this.deferred
+      ? canRecordDeferred() && this.deferred.mayRecord()
+      : canStartVoice(rawAudio);
   }
 
   stop(): void {
@@ -325,15 +334,19 @@ class GlobalVoiceSession {
     // A fresh recording needs the composer's current model and attachment limits.
     if (!this.target || this.target.recordingHandler || this.snapshot.state.phase !== "error")
       return Promise.resolve();
-    return this.start(this.target);
+    const { detached, open } = this.target;
+    const started = this.start(this.target);
+    if (detached) open?.();
+    return started;
   }
 
   private ensureController(): VoiceInputController {
     if (this.controller !== null) return this.controller;
     this.unsubscribeRoute = appAtomRegistry.subscribe(voiceRouteAtom, () => {
-      if (this.snapshot.rawAudio) return;
-      if (this.deferred && appAtomRegistry.get(voiceGrantAtom) === this.deferredGrant) return;
-      this.controller?.cancel();
+      if (!this.snapshot.rawAudio && !this.deferred) this.controller?.cancel();
+    });
+    this.unsubscribeGrant = appAtomRegistry.subscribe(voiceGrantAtom, () => {
+      if (this.deferred) this.controller?.cancel();
     });
     this.unsubscribeRawAudio = appAtomRegistry.subscribe(rawAudioEnabledAtom, (enabled) => {
       const { rawAudio, state } = this.snapshot;
@@ -359,14 +372,12 @@ class GlobalVoiceSession {
       retryFailedRecording: true,
       recorder: this.recorder,
       recordingDurationMillis: () => getNativeVoice().sampleRecording()?.durationMillis,
-      canStart: () => (this.deferred ? canRecordDeferred() : canStartVoice(this.snapshot.rawAudio)),
+      canStart: () => this.canStart(this.snapshot.rawAudio),
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
       getTranscriber: () => {
         if (this.deferred) {
-          this.deferredGrant = appAtomRegistry.get(voiceGrantAtom);
-          return this.deferredGrant
-            ? createDeferredGrantTranscriber(this.deferredGrant)
-            : deferredLocalTranscriber;
+          const grant = appAtomRegistry.get(voiceGrantAtom);
+          return grant ? createDeferredGrantTranscriber(grant) : deferredLocalTranscriber;
         }
         const route = appAtomRegistry.get(voiceRouteAtom);
         if (route !== null) return route.transcriber;
@@ -435,7 +446,7 @@ class GlobalVoiceSession {
       pendingSend,
       ownerKey: this.target?.ownerKey ?? null,
       label: this.target?.label ?? null,
-      isDetached: this.target?.detached !== undefined && state.phase !== "idle",
+      isDetached: this.target?.detached !== undefined && voiceInputBlocksSubmission(state),
       elapsedSeconds,
       levels,
     });
@@ -501,6 +512,8 @@ class GlobalVoiceSession {
     this.silenceTimer = null;
     this.unsubscribeRoute?.();
     this.unsubscribeRoute = null;
+    this.unsubscribeGrant?.();
+    this.unsubscribeGrant = null;
     this.unsubscribeRawAudio?.();
     this.unsubscribeRawAudio = null;
     this.unsubscribeDictation?.();

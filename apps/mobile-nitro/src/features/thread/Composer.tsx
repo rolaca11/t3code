@@ -1822,6 +1822,15 @@ export const Composer = memo(function Composer(props: {
           large={usesLargeControls}
           enabled={!dictation.sendQueued && (recording || editable)}
           busy={dictationBusy}
+          menu={
+            transcribing ? (
+              <MenuOverlay
+                items={[{ id: "cancel", title: m(msg("Cancel dictation")), group: "", on: false }]}
+                onSelect={dictation.cancel}
+                accessibilityTitle={m(msg("Cancel dictation"))}
+              />
+            ) : null
+          }
         />
       ) : null}
       {dictating ? (

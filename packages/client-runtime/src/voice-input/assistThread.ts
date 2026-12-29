@@ -17,27 +17,24 @@ export function createAssistThread<TProject>(input: {
   readonly whenNavigable: (navigate: () => void) => void;
   readonly openDraft: (project: TProject) => boolean;
   readonly onUnavailable: () => void;
+  readonly onStillWaiting: () => void;
 }) {
   const { dictation } = input;
   let current: AbortController | null = null;
 
   type Target = ScratchThreadTarget<TProject>;
-  type SettledTarget = Exclude<Target, { readonly kind: "wait" }>;
-  const nextTarget = (failed: Target | null, signal: AbortSignal) =>
-    waitForAtom(
-      input.registry,
-      input.targetAtom,
-      (target): target is SettledTarget => target.kind !== "wait" && target !== failed,
-      signal,
-    ).catch(() => null);
+  const nextTarget = <Accepted extends Target>(
+    accepts: (target: Target) => target is Accepted,
+    signal: AbortSignal,
+  ) => waitForAtom(input.registry, input.targetAtom, accepts, signal).catch(() => null);
 
   const findProject = async (
     signal: AbortSignal,
     isWanted: () => boolean,
+    onCreateFailed: () => void,
   ): Promise<TProject | null> => {
-    let failed: Target | null = null;
     for (;;) {
-      const target = await nextTarget(failed, signal);
+      const target = await nextTarget((value) => value.kind !== "wait", signal);
       if (target === null || !isWanted()) return null;
       if (target.kind === "open") return target.project;
       if (target.kind !== "create") {
@@ -46,7 +43,12 @@ export function createAssistThread<TProject>(input: {
       }
       const project = await input.createProject(target.environmentId);
       if (project !== null || dictation.state() !== "needs-draft") return project;
-      failed = target;
+      onCreateFailed();
+      await nextTarget(
+        (value): value is Target =>
+          value.kind !== "create" || value.environmentId !== target.environmentId,
+        signal,
+      );
     }
   };
 
@@ -57,7 +59,8 @@ export function createAssistThread<TProject>(input: {
     current = run;
     dictation.begin(() => void open());
     if (input.showsScratchDraft()) return;
-    const startedOn = input.screen();
+    let startedOn = input.screen();
+    let warned = false;
     const isWanted = () => {
       if (signal.aborted) return false;
       const voice = dictation.state();
@@ -65,18 +68,32 @@ export function createAssistThread<TProject>(input: {
       return startedOn === undefined || input.screen() === startedOn;
     };
     const search = new AbortController();
+    const stayHere = () => {
+      search.abort();
+      warned = true;
+      startedOn = input.screen();
+    };
     void Effect.runPromise(Effect.sleep("10 seconds"), { signal: search.signal })
-      .then(() => dictation.spoken())
       .then(() => {
-        if (!search.signal.aborted && isWanted()) input.onUnavailable();
+        startedOn ??= input.screen();
+        if (dictation.state() !== "off") return dictation.spoken();
+      })
+      .then(() => {
+        if (search.signal.aborted || !isWanted()) return;
+        if (dictation.state() === "off") {
+          run.abort();
+          return input.onUnavailable();
+        }
+        stayHere();
+        input.onStillWaiting();
       })
       .catch(() => {});
-    const project = await findProject(signal, isWanted);
+    const project = await findProject(signal, isWanted, stayHere);
     search.abort();
     if (signal.aborted) return;
     if (project === null || !isWanted()) return dictation.drop();
     input.whenNavigable(() => {
-      if (signal.aborted || dictation.state() === "done") return;
+      if (!isWanted() || (warned && input.screen() !== startedOn)) return;
       if (!input.openDraft(project)) dictation.drop();
     });
   };

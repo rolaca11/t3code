@@ -57,6 +57,8 @@ vi.mock("../../state/presentation", () => ({
 }));
 vi.mock("../../state/session", async () => {
   const Option = await import("effect/Option");
+  const AsyncResult = await import("effect/reactivity/AsyncResult");
+  const { AuthOrchestrationOperateScope } = await import("@t3tools/contracts/auth");
   return {
     environmentSession: {
       preparedConnectionValueAtom: Atom.family((environmentId: string) =>
@@ -68,9 +70,12 @@ vi.mock("../../state/session", async () => {
           }),
         ),
       ),
-      sessionStateAtom: Atom.family((_id: string) => Atom.make(true)),
+      sessionStateAtom: Atom.family((_id: string) =>
+        Atom.make(
+          AsyncResult.success({ authenticated: true, scopes: [AuthOrchestrationOperateScope] }),
+        ),
+      ),
     },
-    sessionHasScope: () => true,
   };
 });
 

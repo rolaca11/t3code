@@ -20,6 +20,18 @@ export async function showScratchUnavailable(): Promise<void> {
   );
 }
 
+export async function showScratchWaiting(): Promise<void> {
+  const m = await getMessages();
+  Dialog.alert(
+    m(msg("Waiting for an environment")),
+    m(
+      msg(
+        "Your recording is kept until an environment connects, then it goes into a new thread. If you open another screen first, use the assistant gesture again to go to that thread.",
+      ),
+    ),
+  );
+}
+
 export async function createScratchProject(
   environmentId: EnvironmentId,
 ): Promise<EnvironmentProject | null> {

@@ -42,7 +42,6 @@ import {
   voiceRouteAtom,
   voiceSpeechStatusAtom,
 } from "./voiceDestination";
-import type { VoiceGrant } from "./voiceGrantStorage";
 import { subscribeAppActive } from "../../lib/appState";
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { whenLaunchSettled } from "../../lib/launchSettled";
@@ -192,7 +191,6 @@ export const voiceInputAtom = Atom.make((get) => {
       ...translatableMessage(msg("Voice transcription is not available.")),
     });
   }, "while-recording");
-  let deferredGrant: VoiceGrant | null = null;
   const canRecordDeferred = () => {
     const preferences = registry.get(mobilePreferencesAtom);
     return (
@@ -212,10 +210,8 @@ export const voiceInputAtom = Atom.make((get) => {
     },
     getTranscriber: () => {
       if (session.isDeferred) {
-        deferredGrant = registry.get(voiceGrantAtom);
-        return deferredGrant
-          ? createDeferredGrantTranscriber(registry, deferredGrant)
-          : deferredLocalTranscriber;
+        const grant = registry.get(voiceGrantAtom);
+        return grant ? createDeferredGrantTranscriber(registry, grant) : deferredLocalTranscriber;
       }
       const route = registry.get(voiceRouteAtom);
       if (route) return route.transcriber;
@@ -254,7 +250,10 @@ export const voiceInputAtom = Atom.make((get) => {
       if (audioToken) await releaseAudioSession(audioToken);
       audioToken = null;
     },
-    deleteRecording: (uri) => new File(uri).delete(),
+    deleteRecording: (uri) => {
+      if (session.isDeferred) recorder.release();
+      new File(uri).delete();
+    },
     sampleRecording: () => {
       const status = recorder.getStatus();
       return status?.isRecording
@@ -265,9 +264,10 @@ export const voiceInputAtom = Atom.make((get) => {
     keepAwake: () => keepScreenAwake(`voice-input:${++keepAwakeSequence}`),
   });
   get.subscribe(voiceRouteAtom, () => {
-    if (session.getSnapshot().rawAudio) return;
-    if (session.isDeferred && registry.get(voiceGrantAtom) === deferredGrant) return;
-    session.controller.cancel();
+    if (!session.getSnapshot().rawAudio && !session.isDeferred) session.controller.cancel();
+  });
+  get.subscribe(voiceGrantAtom, () => {
+    if (session.isDeferred) session.controller.cancel();
   });
   get.subscribe(rawAudioChoiceAtom, (enabled) => {
     const { rawAudio, state } = session.getSnapshot();

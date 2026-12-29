@@ -51,6 +51,10 @@ describe("resolveScratchThreadTarget", () => {
         environments: [machine(SERVER, { connectionState: "connected" }), machine(LAPTOP)],
       }),
     ).toEqual({ kind: "create", environmentId: SERVER });
+    expect(resolve({ projects, serverConfigs: new Map() })).toEqual({
+      kind: "open",
+      project: projects[0],
+    });
     expect(resolve({})).toEqual({ kind: "wait" });
   });
 

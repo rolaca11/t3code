@@ -838,6 +838,8 @@
   "45befddbe5a8053c": "Impossible d’ouvrir le lien",
   "82527dc19c9b951d": "Les brouillons n’ont pas pu être chargés, le prompt n’a donc pas été ajouté.",
   "3a2e817f94fbcc10": "Aucun environnement connecté ne propose de fils sans projet.",
+  "b89a5e5ddc60d7ce": "En attente d’un environnement",
+  "fd000aeb34f71f34": "Votre enregistrement est conservé jusqu’à ce qu’un environnement se connecte, puis il est ajouté à un nouveau fil. Si vous ouvrez un autre écran entre-temps, refaites le geste de l’assistant pour accéder à ce fil.",
   "3e3a40cbf9002768": "Clonage impossible",
   "99d14fc7983cfb3c": "Connectez d’abord un environnement.",
   "5154426f23880dcf": "Le prompt s’ouvre dans une nouvelle tâche dès que le clonage démarre.",

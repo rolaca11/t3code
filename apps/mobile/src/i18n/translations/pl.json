@@ -838,6 +838,8 @@
   "45befddbe5a8053c": "Nie udało się otworzyć linku",
   "82527dc19c9b951d": "Nie udało się wczytać szkiców, więc prompt nie został dodany.",
   "3a2e817f94fbcc10": "Żadne połączone środowisko nie oferuje wątków bez projektu.",
+  "b89a5e5ddc60d7ce": "Oczekiwanie na środowisko",
+  "fd000aeb34f71f34": "Nagranie zostanie zachowane do czasu połączenia ze środowiskiem, a potem trafi do nowego wątku. Jeśli wcześniej otworzysz inny ekran, użyj ponownie gestu asystenta, aby przejść do tego wątku.",
   "3e3a40cbf9002768": "Nie udało się sklonować",
   "99d14fc7983cfb3c": "Najpierw połącz środowisko.",
   "5154426f23880dcf": "Prompt otworzy się w nowym zadaniu, gdy rozpocznie się klonowanie.",

@@ -8,6 +8,7 @@ import type { AssistDictation } from "./assistDictation.ts";
 import { createAssistThread } from "./assistThread.ts";
 
 const LAPTOP = EnvironmentId.make("laptop");
+const SERVER = EnvironmentId.make("server");
 
 function setup(
   initial: ScratchThreadTarget<string>,
@@ -59,6 +60,7 @@ function setup(
       return true;
     },
     onUnavailable: () => log.push("unavailable"),
+    onStillWaiting: () => log.push("waiting"),
   });
   return {
     app,
@@ -88,18 +90,35 @@ describe("assist thread", () => {
     expect(log).toEqual(["record", "create laptop", "open new"]);
   });
 
-  it("keeps the recording when creating No project fails, and tries again", async () => {
+  it("keeps the recording when creating No project fails, and tries again only after a change", async () => {
     const { creating, log, settle, thread } = setup(
       { kind: "create", environmentId: LAPTOP },
       { create: [null, "second"] },
     );
     const opened = thread.open();
     await creating;
-    expect(log).toEqual(["record", "create laptop"]);
-    settle({ kind: "wait" });
     settle({ kind: "create", environmentId: LAPTOP });
+    settle({ kind: "create", environmentId: SERVER });
     await opened;
-    expect(log).toEqual(["record", "create laptop", "create laptop", "open second"]);
+    expect(log).toEqual(["record", "create laptop", "create server", "open second"]);
+  });
+
+  it("does not pull the user off another screen after creating No project failed", async () => {
+    const { app, creating, log, settle, thread } = setup(
+      { kind: "create", environmentId: LAPTOP },
+      { create: [null] },
+    );
+    const opened = thread.open();
+    await creating;
+    settle({ kind: "wait" });
+    await Promise.resolve();
+    app.screen = "settings";
+    settle({ kind: "open", project: "cached" });
+    await opened;
+    expect(log).toEqual(["record", "create laptop"]);
+    expect(app.voice).toBe("needs-draft");
+    await thread.open();
+    expect(log).toEqual(["record", "create laptop", "open cached"]);
   });
 
   it("opens nothing once the recording was cancelled", async () => {

@@ -85,8 +85,9 @@ export function resolveScratchThreadTarget<TProject extends ScratchProject>(inpu
       offline = true;
       continue;
     }
-    if (config === undefined) return { kind: "wait" };
-    if (environment.connectionState === "connected") return { kind: "create", environmentId };
+    if (config !== undefined && environment.connectionState === "connected") {
+      return { kind: "create", environmentId };
+    }
     connecting = true;
   }
   return { kind: connecting || offline ? "wait" : "none" };

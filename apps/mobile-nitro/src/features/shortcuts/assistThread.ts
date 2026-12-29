@@ -15,7 +15,11 @@ import { beginScratchNewChat, newChatDraftAtom } from "../../state/newChat.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
 import { environmentServerConfigsAtom, workspaceConnections } from "../../state/threadList.ts";
 import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
-import { createScratchProject, showScratchUnavailable } from "../newChat/scratchProject.ts";
+import {
+  createScratchProject,
+  showScratchUnavailable,
+  showScratchWaiting,
+} from "../newChat/scratchProject.ts";
 import { assistDictation } from "../voice/assistDictation.ts";
 
 const shellCachesReadAtom = Atom.make((get) => {
@@ -70,6 +74,7 @@ export const assistThread = createAssistThread({
     openNewChatWithDraft();
     return !newChatWasRefused();
   },
+  onStillWaiting: showScratchWaiting,
   onUnavailable: () => {
     if (appAtomRegistry.get(workspaceConnections.environmentsAtom).length > 0) {
       showScratchUnavailable();

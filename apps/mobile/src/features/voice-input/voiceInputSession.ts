@@ -99,7 +99,7 @@ export class VoiceInputSession {
   private readonly dependencies: VoiceInputSessionDependencies;
   private target: VoiceInputTarget | null = null;
   private recordingKey: string | null = null;
-  private deferred = false;
+  private deferred: DetachedVoiceTarget["detached"] | null = null;
   private nextTranscriptId = 0;
   private transcript: {
     id: number;
@@ -134,7 +134,7 @@ export class VoiceInputSession {
     this.controller = new VoiceInputController({
       ...dependencies,
       retryFailedRecording: true,
-      canStart: () => dependencies.canStart(this.snapshot.rawAudio, this.deferred),
+      canStart: () => this.canStart(this.snapshot.rawAudio),
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
       onStateChange: (state) => this.handleStateChange(state),
       waitForDraft: (signal) => this.target?.waitForDraft?.(signal),
@@ -201,7 +201,7 @@ export class VoiceInputSession {
   }
 
   get isDeferred(): boolean {
-    return this.deferred;
+    return this.deferred !== null;
   }
 
   get label(): string | null {
@@ -253,7 +253,10 @@ export class VoiceInputSession {
     // A fresh recording needs the composer's current model and attachment limits.
     if (!this.target || this.target.recordingHandler || this.snapshot.state.phase !== "error")
       return Promise.resolve();
-    return this.start(this.target);
+    const { detached, open } = this.target;
+    const started = this.start(this.target);
+    if (detached) open?.();
+    return started;
   }
 
   /** Finish recording and send once the audio or transcript is in the owner's draft. */
@@ -274,12 +277,15 @@ export class VoiceInputSession {
 
   start(target: VoiceInputTarget): Promise<void> {
     const rawAudio = Boolean(target.recordingHandler);
-    const deferred = target.detached !== undefined;
-    if (!this.dependencies.canStart(rawAudio, deferred)) return Promise.resolve();
     if (voiceInputBlocksSubmission(this.controller.currentState)) return Promise.resolve();
+    const { deferred } = this;
+    this.deferred = target.detached ?? null;
+    if (!this.canStart(rawAudio)) {
+      this.deferred = deferred;
+      return Promise.resolve();
+    }
     this.pendingSend = null;
     this.transcript = null;
-    this.deferred = deferred;
     if (target.ownerKey !== this.ownerKey) this.recordingKey = target.ownerKey;
     this.publish({ ...this.snapshot, rawAudio, draftHadText: this.bind(target) });
     return this.controller.start();
@@ -297,6 +303,12 @@ export class VoiceInputSession {
       draftHadText,
     });
     detached.attach();
+  }
+
+  private canStart(rawAudio: boolean): boolean {
+    return (
+      this.dependencies.canStart(rawAudio, this.isDeferred) && this.deferred?.mayRecord() !== false
+    );
   }
 
   private bind(target: VoiceInputTarget): boolean {
@@ -344,7 +356,7 @@ export class VoiceInputSession {
       rawAudio: Boolean(this.target?.recordingHandler),
       ownerKey: this.ownerKey,
       label: this.label,
-      isDetached: this.target?.detached !== undefined && state.phase !== "idle",
+      isDetached: this.target?.detached !== undefined && voiceInputBlocksSubmission(state),
       elapsedSeconds,
       pendingSendOwnerKey: this.pendingSend?.ownerKey ?? null,
     });
