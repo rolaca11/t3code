@@ -115,6 +115,7 @@ export function decodeRecording(uri: string) {
 
 const makeVoiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscription") => {
   const stateAtom = createVoiceConnectionStateAtoms({
+    isSupported: hasEnvironmentVoiceCapture,
     capability,
     catalogValueAtom: environmentCatalog.catalogValueAtom,
     presentationAtom: environmentPresentations.presentationAtom,
@@ -123,7 +124,6 @@ const makeVoiceConnections = (capability: "voiceTranscription" | "cloudVoiceTran
   });
   const connectionAtom = Atom.family((id: EnvironmentId) =>
     Atom.make((get) => {
-      if (!hasEnvironmentVoiceCapture) return null;
       const state = get(stateAtom(id));
       return typeof state === "string" ? null : state;
     }),

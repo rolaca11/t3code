@@ -255,7 +255,7 @@ export class VoiceInputSession {
       return Promise.resolve();
     const { detached, open } = this.target;
     const started = this.start(this.target);
-    if (detached) open?.();
+    if (detached && voiceInputBlocksSubmission(this.controller.currentState)) open?.();
     return started;
   }
 

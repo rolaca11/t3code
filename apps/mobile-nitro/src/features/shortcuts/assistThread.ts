@@ -1,7 +1,9 @@
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
 import { resolveScratchThreadTarget } from "@t3tools/client-runtime/state/scratch-thread";
+import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import { EMPTY_SHELL_STATE } from "@t3tools/client-runtime/state/shell";
 import { createAssistThread } from "@t3tools/client-runtime/voice-input";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Atom from "effect/reactivity/Atom";
 
 import {
@@ -13,6 +15,7 @@ import {
 import { environmentCatalog, environmentShell } from "../../state/environments.ts";
 import { beginScratchNewChat, newChatDraftAtom } from "../../state/newChat.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { environmentSession } from "../../state/server.ts";
 import { environmentServerConfigsAtom, workspaceConnections } from "../../state/threadList.ts";
 import { environmentProjects, environmentThreadShells } from "../../state/threads.ts";
 import {
@@ -33,6 +36,11 @@ const shellCachesReadAtom = Atom.make((get) => {
 const scratchThreadTargetAtom = Atom.make((get) =>
   resolveScratchThreadTarget({
     cachesRead: get(shellCachesReadAtom),
+    deniesCreate: (environmentId) =>
+      sessionDeniesScope(
+        get(environmentSession.sessionStateAtom(environmentId)),
+        AuthOrchestrationOperateScope,
+      ),
     environments: get(workspaceConnections.environmentsAtom),
     serverConfigs: get(environmentServerConfigsAtom),
     projects: get(environmentProjects.projectsAtom),

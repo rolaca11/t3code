@@ -22,6 +22,7 @@ import { waitForAtom } from "./waitForAtom.ts";
 export type VoiceConnectionState = PreparedConnection | "waiting" | "unavailable";
 
 export function createVoiceConnectionStateAtoms(input: {
+  readonly isSupported: boolean;
   readonly capability: "voiceTranscription" | "cloudVoiceTranscription";
   readonly catalogValueAtom: Atom.Atom<EnvironmentCatalogState>;
   readonly presentationAtom: (
@@ -36,14 +37,15 @@ export function createVoiceConnectionStateAtoms(input: {
 }) {
   return Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get): VoiceConnectionState => {
+      if (!input.isSupported) return "unavailable";
       const catalog = get(input.catalogValueAtom);
       if (catalog.isReady && !new Set(enabledEnvironmentIds(catalog)).has(environmentId)) {
         return "unavailable";
       }
       const environment = get(input.presentationAtom(environmentId));
-      if (environment?.connection.phase !== "connected" || !environment.serverConfig) {
-        return "waiting";
-      }
+      const phase = environment?.connection.phase;
+      if (phase === "error" || phase === "unsupported") return "unavailable";
+      if (phase !== "connected" || !environment?.serverConfig) return "waiting";
       if (environment.serverConfig.environment.capabilities[input.capability] !== true) {
         return "unavailable";
       }

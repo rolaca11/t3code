@@ -622,6 +622,7 @@ export const Composer = memo(function Composer(props: {
   /** Runs on each edit of the message. */
   readonly onEdit?: () => void;
   readonly isScratchDraft?: boolean;
+  readonly onDictatedOffScreen?: () => void;
   /** An existing thread's run: Stop, Resume, the send-mode menu and approvals a send declines. */
   readonly run?: {
     readonly controls: ThreadRunControls;
@@ -1055,6 +1056,7 @@ export const Composer = memo(function Composer(props: {
         loader.replace(text, nextSelection.start, nextSelection.end);
       } else {
         setComposerDraftText(composerDraftKey(props.threadRef), text);
+        props.onDictatedOffScreen?.();
       }
     },
   });

@@ -22,6 +22,7 @@ export interface DetachedVoiceTarget {
 interface DetachedVoiceSession {
   readonly start: (target: DetachedVoiceTarget) => Promise<void>;
   readonly cancel: (ownerKey: string) => void;
+  readonly subscribe: (listener: () => void) => () => void;
   readonly getSnapshot: () => {
     readonly state: VoiceInputState;
     readonly ownerKey: string | null;
@@ -46,7 +47,6 @@ export function createAssistDictation(input: {
 }): AssistDictation {
   let run: {
     readonly target: DetachedVoiceTarget;
-    readonly spoken: ReturnType<typeof Promise.withResolvers<void>>;
     readonly waiting: AbortController;
     started: boolean;
   } | null = null;
@@ -70,22 +70,37 @@ export function createAssistDictation(input: {
   };
   const end = () => {
     run?.waiting.abort();
-    run?.spoken.resolve();
     run = null;
   };
 
   return {
     state,
-    spoken: () => run?.spoken.promise ?? Promise.resolve(),
+    spoken() {
+      const own = run;
+      const speaking = () => {
+        if (own === null || run !== own) return false;
+        const { phase } = input.session().getSnapshot().state;
+        return !own.started || phase === "preparing" || phase === "recording";
+      };
+      if (own === null || !speaking()) return Promise.resolve();
+      return new Promise((resolve) => {
+        const finish = () => {
+          unsubscribe();
+          resolve();
+        };
+        const unsubscribe = input.session().subscribe(() => {
+          if (!speaking()) finish();
+        });
+        own.waiting.signal.addEventListener("abort", finish, { once: true });
+      });
+    },
     begin(open) {
       if (state() === "needs-draft") return;
       end();
       if (!mayRecord()) return;
       const ownerKey = `assist:${++nextRecording}`;
       const attached = Promise.withResolvers<void>();
-      const spoken = Promise.withResolvers<void>();
       const own = {
-        spoken,
         waiting: new AbortController(),
         started: false,
         target: {
@@ -95,7 +110,6 @@ export function createAssistDictation(input: {
           readDraft: () => ({ ownerKey, text: "", selection: { start: 0, end: 0 } }),
           commitDraft: () => {},
           waitForDraft: (signal: AbortSignal) => {
-            spoken.resolve();
             if (signal.aborted) return Promise.resolve();
             signal.addEventListener("abort", () => attached.resolve(), { once: true });
             return attached.promise;
@@ -122,7 +136,11 @@ export function createAssistDictation(input: {
         });
     },
     drop() {
-      if (run?.started && state() === "needs-draft") input.session().cancel(run.target.ownerKey);
+      if (run?.started) {
+        const current = state();
+        if (current === "off") return;
+        if (current === "needs-draft") input.session().cancel(run.target.ownerKey);
+      }
       end();
     },
   };

@@ -15,7 +15,7 @@ import {
 const LAPTOP = EnvironmentId.make("laptop");
 type Presentation = Pick<EnvironmentPresentation, "connection" | "serverConfig">;
 
-const presentation = (phase: "connected" | "reconnecting", voiceTranscription: boolean) =>
+const presentation = (phase: "connected" | "reconnecting" | "error", voiceTranscription: boolean) =>
   ({
     connection: { phase, error: null, traceId: null },
     serverConfig: { environment: { capabilities: { voiceTranscription } } },
@@ -29,6 +29,7 @@ function setup(initial: Presentation) {
   } as unknown as EnvironmentCatalogState).pipe(Atom.keepAlive);
   const presentationAtom = Atom.make(initial).pipe(Atom.keepAlive);
   const stateAtom = createVoiceConnectionStateAtoms({
+    isSupported: true,
     capability: "voiceTranscription",
     catalogValueAtom: catalogAtom,
     presentationAtom: () => presentationAtom,
@@ -55,8 +56,14 @@ it("keeps waiting for a machine that is reconnecting, then fails once it cannot 
   await expect(text).rejects.toThrow("Voice transcription is not available.");
 });
 
-it("fails for a machine that was removed, and waits for one still signing in", () => {
-  const { catalogAtom, registry, stateAtom } = setup(presentation("connected", true));
+it("fails for a machine that was removed or refuses this device, and waits for one still signing in", () => {
+  const { catalogAtom, presentationAtom, registry, stateAtom } = setup(
+    presentation("connected", true),
+  );
+  expect(registry.get(stateAtom)).toBe("waiting");
+  registry.set(presentationAtom, presentation("error", true));
+  expect(registry.get(stateAtom)).toBe("unavailable");
+  registry.set(presentationAtom, presentation("reconnecting", true));
   expect(registry.get(stateAtom)).toBe("waiting");
   registry.set(catalogAtom, { isReady: true, entries: new Map() });
   expect(registry.get(stateAtom)).toBe("unavailable");

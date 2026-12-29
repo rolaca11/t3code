@@ -15,6 +15,11 @@ function setup(options: { readonly ready?: boolean; readonly phase?: VoiceInputP
     isDetached: false,
   };
   const started: DetachedVoiceTarget[] = [];
+  const listeners = new Set<() => void>();
+  const update = (patch: Partial<typeof app>) => {
+    Object.assign(app, patch);
+    for (const listener of listeners) listener();
+  };
   const recording = Promise.withResolvers<DetachedVoiceTarget>();
   const dictation = createAssistDictation({
     registry,
@@ -23,11 +28,15 @@ function setup(options: { readonly ready?: boolean; readonly phase?: VoiceInputP
     session: () => ({
       start: async (target) => {
         started.push(target);
-        Object.assign(app, { phase: "recording", ownerKey: target.ownerKey, isDetached: true });
+        update({ phase: "recording", ownerKey: target.ownerKey, isDetached: true });
         recording.resolve(target);
       },
       cancel: (ownerKey) => {
-        if (app.ownerKey === ownerKey) Object.assign(app, { phase: "idle", isDetached: false });
+        if (app.ownerKey === ownerKey) update({ phase: "idle", isDetached: false });
+      },
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
       },
       getSnapshot: () => ({
         state: { phase: app.phase, error: null, errorAction: null },
@@ -42,6 +51,7 @@ function setup(options: { readonly ready?: boolean; readonly phase?: VoiceInputP
     recording: recording.promise,
     setReady: () => registry.set(readyAtom, true),
     started,
+    update,
   };
 }
 
@@ -63,15 +73,36 @@ describe("assist dictation", () => {
     dictation.begin(() => {});
     const target = await recording;
     const steps: string[] = [];
-    const spoken = dictation.spoken().then(() => steps.push("spoken"));
+    const draft = target.waitForDraft(new AbortController().signal).then(() => steps.push("draft"));
     await Promise.resolve();
     expect(steps).toEqual([]);
-    const draft = target.waitForDraft(new AbortController().signal).then(() => steps.push("draft"));
-    await spoken;
-    expect(steps).toEqual(["spoken"]);
     target.detached.attach();
     await draft;
-    expect(steps).toEqual(["spoken", "draft"]);
+    expect(steps).toEqual(["draft"]);
+  });
+
+  it("counts as spoken once the microphone stops, before there is a transcript", async () => {
+    const { dictation, recording, update } = setup();
+    dictation.begin(() => {});
+    const steps: string[] = [];
+    const spoken = dictation.spoken().then(() => steps.push("spoken"));
+    await recording;
+    await Promise.resolve();
+    expect(steps).toEqual([]);
+    update({ phase: "transcribing" });
+    await spoken;
+    expect(dictation.state()).toBe("needs-draft");
+  });
+
+  it("follows a failed recording that is retried after the search gave up", async () => {
+    const { dictation, recording, update } = setup();
+    dictation.begin(() => {});
+    await recording;
+    update({ phase: "error", isDetached: false });
+    dictation.drop();
+    expect(dictation.state()).toBe("off");
+    update({ phase: "transcribing", isDetached: true });
+    expect(dictation.state()).toBe("needs-draft");
   });
 
   it("checks the assistant role again when the microphone opens", async () => {

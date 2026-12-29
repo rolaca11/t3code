@@ -336,7 +336,7 @@ class GlobalVoiceSession {
       return Promise.resolve();
     const { detached, open } = this.target;
     const started = this.start(this.target);
-    if (detached) open?.();
+    if (detached && voiceInputBlocksSubmission(this.snapshot.state)) open?.();
     return started;
   }
 

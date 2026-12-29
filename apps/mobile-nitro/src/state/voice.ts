@@ -123,6 +123,7 @@ export function pendingCloudVoiceChoice(
 
 const makeVoiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscription") => {
   const stateAtom = createVoiceConnectionStateAtoms({
+    isSupported: true,
     capability,
     catalogValueAtom: environmentCatalog.catalogValueAtom,
     presentationAtom: environmentPresentations.presentationAtom,

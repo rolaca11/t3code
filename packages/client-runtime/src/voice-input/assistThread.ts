@@ -52,12 +52,11 @@ export function createAssistThread<TProject>(input: {
     }
   };
 
-  const open = async (): Promise<void> => {
+  const openDraft = async (): Promise<void> => {
     current?.abort();
     const run = new AbortController();
     const { signal } = run;
     current = run;
-    dictation.begin(() => void open());
     if (input.showsScratchDraft()) return;
     let startedOn = input.screen();
     let warned = false;
@@ -99,7 +98,10 @@ export function createAssistThread<TProject>(input: {
   };
 
   return {
-    open,
+    open(): Promise<void> {
+      dictation.begin(() => void openDraft());
+      return openDraft();
+    },
     cancel(): void {
       current?.abort();
       current = null;

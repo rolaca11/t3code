@@ -26,6 +26,7 @@ import type { DetailRoutes } from "../../routes.ts";
 import {
   type DraftAttachment,
   draftAttachmentsAtom,
+  readDraftAttachments,
   useDraftImportsPending,
 } from "../../state/composerAttachments.ts";
 import {
@@ -667,6 +668,16 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
           accessory={accessory}
           onFocusChange={setFocused}
           onEdit={prepareWorktree}
+          onDictatedOffScreen={() => {
+            if (projectId === undefined) return;
+            setNewChatTarget(
+              { ...draft, ...threadRef, projectId },
+              {
+                ...appAtomRegistry.get(composerSettingsAtom(threadRef)),
+                attachments: readDraftAttachments(draftKey),
+              },
+            );
+          }}
           isScratchDraft={isScratchDraft}
           onSend={send}
         />
