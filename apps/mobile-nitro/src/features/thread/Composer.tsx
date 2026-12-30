@@ -209,6 +209,7 @@ import { ComposerFeedback } from "./ComposerFeedback.tsx";
 import { ComposerUsageLimits } from "./ComposerUsageLimits.tsx";
 import { useDictation } from "./dictation.ts";
 import { globalVoiceSession } from "../voice/voiceSession.ts";
+import { waitForOperateAnswer } from "../voice/waitForOperateAnswer.ts";
 import {
   type ComposerSendPresentation,
   FOLLOW_UP_ACTION_LABEL,
@@ -1056,6 +1057,10 @@ export const Composer = memo(function Composer(props: {
         : null,
     label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
     readDraft: readDictationDraft,
+    waitForDraft: async (signal) => {
+      if (globalVoiceSession.getSnapshot().pendingSend?.ownerKey === composerKey)
+        await waitForOperateAnswer(environmentId, signal);
+    },
     sendsAfterPause: () =>
       props.isScratchDraft === true &&
       readDictationDraft().text.trim() === "" &&
@@ -1559,7 +1564,8 @@ export const Composer = memo(function Composer(props: {
     workspaceBlocked ||
     attachmentBlock !== null ||
     modelUnavailable ||
-    (connected && operateRefused);
+    (connected && operateRefused) ||
+    (dictation.sendReady && operateDenied);
   // Cancel only the queued send so the transcript can still reach the editable draft.
   useEffect(() => {
     if (dictation.sendQueued && sendRefused) {

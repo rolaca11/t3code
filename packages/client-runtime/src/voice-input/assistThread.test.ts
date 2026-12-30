@@ -159,6 +159,22 @@ describe("assist thread", () => {
     expect(log).toEqual(["open cached"]);
   });
 
+  it("leaves a recording and its send alone when another app asks for a draft", async () => {
+    const { app, log, settle, thread } = setup({ kind: "wait" });
+    const opened = thread.open(true);
+    await thread.open(false);
+    app.screen = "draft:other";
+    app.voice = "done";
+    await thread.open(false);
+    expect(app.maySend()).toBe(false);
+    app.screen = "home";
+    settle({ kind: "open", project: "cached" });
+    await opened;
+    await thread.open(false);
+    expect(log).toEqual(["record", "open cached"]);
+    expect(app.maySend()).toBe(false);
+  });
+
   it("opens nothing once the recording was cancelled", async () => {
     const { app, log, settle, thread } = setup({ kind: "wait" });
     const opened = thread.open(true);

@@ -7,6 +7,15 @@ import type { ScratchThreadTarget } from "../state/scratchThread.ts";
 import type { AssistDictation } from "./assistDictation.ts";
 import { waitForAtom } from "./waitForAtom.ts";
 
+const NO_DICTATION: Pick<AssistDictation, "state" | "spoken" | "allowSend" | "blockSend" | "drop"> =
+  {
+    state: () => "off",
+    spoken: () => Promise.resolve(),
+    allowSend: () => {},
+    blockSend: () => {},
+    drop: () => {},
+  };
+
 export function createAssistThread<TProject>(input: {
   readonly dictation: Pick<
     AssistDictation,
@@ -25,7 +34,6 @@ export function createAssistThread<TProject>(input: {
   readonly onUnavailable: () => void;
   readonly onStillWaiting: () => void;
 }) {
-  const { dictation } = input;
   let current: AbortController | null = null;
 
   type Target = ScratchThreadTarget<TProject>;
@@ -37,6 +45,7 @@ export function createAssistThread<TProject>(input: {
   const findProject = async (
     signal: AbortSignal,
     isWanted: () => boolean,
+    keepsLooking: () => boolean,
     onCreateFailed: () => void,
   ): Promise<TProject | null> => {
     for (;;) {
@@ -49,7 +58,7 @@ export function createAssistThread<TProject>(input: {
       }
       const project = await input.createProject(target.environmentId, signal);
       if (signal.aborted) return null;
-      if (project !== null || dictation.state() !== "needs-draft") return project;
+      if (project !== null || !keepsLooking()) return project;
       onCreateFailed();
       await nextTarget(
         (value): value is Target =>
@@ -59,13 +68,16 @@ export function createAssistThread<TProject>(input: {
     }
   };
 
-  const openDraft = async (): Promise<void> => {
+  const openDraft = async (dictation: typeof NO_DICTATION): Promise<void> => {
     current?.abort();
     const run = new AbortController();
     const { signal } = run;
     current = run;
     const showsDraft = input.shownScratchDraft();
-    if (showsDraft) return dictation.allowSend(showsDraft);
+    if (showsDraft) {
+      run.abort();
+      return dictation.allowSend(showsDraft);
+    }
     let startedOn = input.screen();
     let warned = false;
     const isWanted = () => {
@@ -94,13 +106,23 @@ export function createAssistThread<TProject>(input: {
         input.onStillWaiting();
       })
       .catch(() => {});
-    const project = await findProject(signal, isWanted, stayHere);
+    const project = await findProject(
+      signal,
+      isWanted,
+      () => dictation.state() === "needs-draft",
+      stayHere,
+    );
     search.abort();
     if (signal.aborted) return;
-    if (project === null || !isWanted()) return dictation.drop();
+    if (project === null || !isWanted()) {
+      run.abort();
+      return dictation.drop();
+    }
     input.whenNavigable(() => {
       const moved = warned && startedOn !== undefined && input.screen() !== startedOn;
-      if (!isWanted() || moved) return;
+      const opens = isWanted() && !moved;
+      run.abort();
+      if (!opens) return;
       let showsDraft: (() => boolean) | null = null;
       dictation.allowSend(() => showsDraft === null || showsDraft());
       showsDraft = input.openDraft(project);
@@ -110,13 +132,19 @@ export function createAssistThread<TProject>(input: {
 
   return {
     open(byGesture: boolean): Promise<void> {
-      if (byGesture) dictation.begin(() => void openDraft());
-      return openDraft();
+      const { dictation } = input;
+      if (byGesture) {
+        dictation.begin(() => void openDraft(dictation));
+        return openDraft(dictation);
+      }
+      const isOpening = current !== null && !current.signal.aborted;
+      if (isOpening && dictation.state() === "needs-draft") return Promise.resolve();
+      return openDraft(NO_DICTATION);
     },
     cancel(): void {
       current?.abort();
       current = null;
-      dictation.drop();
+      input.dictation.drop();
     },
   };
 }

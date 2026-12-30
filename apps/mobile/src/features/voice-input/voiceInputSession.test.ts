@@ -194,6 +194,9 @@ describe("global voice input", () => {
             end: 0,
           },
         ),
+        waitForDraft: async () => {
+          events.push("wait");
+        },
         sendAfterPause: () => (where === "in a filled draft" ? null : () => events.push("send")),
       };
       const attach = () => {
@@ -230,7 +233,9 @@ describe("global voice input", () => {
       }
       expect(session.controller.currentState.phase).toBe("idle");
       expect(events).toEqual(
-        ["in a filled draft", "in another draft"].includes(where) ? ["commit"] : ["commit", "send"],
+        ["in a filled draft", "in another draft"].includes(where)
+          ? ["wait", "commit"]
+          : ["wait", "commit", "send"],
       );
     } finally {
       vi.useRealTimers();

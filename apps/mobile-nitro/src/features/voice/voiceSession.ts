@@ -7,6 +7,7 @@ import {
   VoiceTranscriptionError,
   throwIfVoiceTranscriptionAborted,
   voiceInputBlocksSubmission,
+  waitForTargetDraft,
   type DetachedVoiceTarget,
   type PreparedVoiceTranscription,
   type VoiceDraftSnapshot,
@@ -429,7 +430,7 @@ class GlobalVoiceSession {
       },
       releaseRecording: () => getNativeVoice().releaseRecording(),
       deleteRecording: (path) => getNativeVoice().deleteRecording(path),
-      waitForDraft: (signal) => this.target?.waitForDraft?.(signal),
+      waitForDraft: (signal) => waitForTargetDraft(() => this.target, signal),
       readDraft: () => {
         const draft = this.target?.readDraft() ?? null;
         return draft && { ...draft, ownerKey: this.recordingKey ?? draft.ownerKey };

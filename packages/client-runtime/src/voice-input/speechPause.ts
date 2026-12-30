@@ -35,7 +35,7 @@ export function createSpeechPauseDetector(): (sample: {
   let heardFrom = 0;
   let last = 0;
   let voice = QUIETEST_DECIBELS;
-  let steady = true;
+  let steadyFrom = 0;
 
   return ({ durationMillis: at, metering }) => {
     const millis = at - last;
@@ -43,6 +43,7 @@ export function createSpeechPauseDetector(): (sample: {
     last = at;
     if (millis > MISSED_AUDIO_MILLIS) {
       heardFrom = at;
+      steadyFrom = at;
       samples = [];
       return null;
     }
@@ -55,14 +56,16 @@ export function createSpeechPauseDetector(): (sample: {
     if (at - heardFrom < PAUSE_MILLIS) return null;
 
     const [loudest, ...rest] = loudestFirst(samples);
-    const top = loudest?.at === at ? level : (rest[0]?.level ?? level);
+    const others = rest[0]?.level ?? level;
+    const top = loudest?.at === at ? level : others;
     const lowest = rest.at(-1)?.level ?? level;
     const bottom = lowest === QUIETEST_DECIBELS ? (rest.at(-2)?.level ?? lowest) : lowest;
-    if (top - bottom >= QUIET_SPREAD_DECIBELS) {
-      steady = false;
-      return null;
-    }
+    const varies = (loudness: number) =>
+      loudness >= SPEECH_DECIBELS && loudness - bottom >= QUIET_SPREAD_DECIBELS;
+    if (varies(others)) steadyFrom = at - PAUSE_MILLIS;
+    if (varies(top)) return null;
     if (voice >= Math.max(SPEECH_DECIBELS, top + SPEECH_ABOVE_QUIET_DECIBELS)) return "pause";
-    return at >= SILENCE_MILLIS && (steady || voice < SPEECH_DECIBELS) ? "silence" : null;
+    const silentFrom = voice < SPEECH_DECIBELS ? heardFrom : steadyFrom;
+    return at - silentFrom >= SILENCE_MILLIS ? "silence" : null;
   };
 }

@@ -6,7 +6,9 @@ const SYLLABLES = [-22, -18, -25, -24, -30, -16, -20, -33, -27, -25];
 
 function pausedAt(
   noise: number,
-  spans: ReadonlyArray<readonly ["speech" | "quiet" | "bump" | "missed", number]>,
+  spans: ReadonlyArray<
+    readonly ["speech" | "quiet" | "rustle" | "bump" | "silent" | "missed", number]
+  >,
 ) {
   const heardPause = createSpeechPauseDetector();
   let durationMillis = 0;
@@ -18,7 +20,9 @@ function pausedAt(
         const metering = {
           speech: SYLLABLES[step % SYLLABLES.length]!,
           quiet: noise + (step % 3),
+          rustle: step % 2 === 0 ? -49 : -58,
           bump: -2,
+          silent: -160,
         }[kind];
         durationMillis += 100;
         const heard = heardPause({ durationMillis, metering });
@@ -66,4 +70,21 @@ it.each([-50, -30])("gives up after ten seconds of nothing but noise at %s dB", 
       ["quiet", 20_000],
     ]),
   ).toBe("silence at 10000");
+});
+
+it("gives up on noise that changed early on, or never gets loud enough to be speech", () => {
+  expect(
+    pausedAt(-34, [
+      ["silent", 1_000],
+      ["quiet", 20_000],
+    ]),
+  ).toBe("silence at 10800");
+  expect(
+    pausedAt(-35, [
+      ["quiet", 2_500],
+      ["bump", 100],
+      ["quiet", 20_000],
+    ]),
+  ).toBe("silence at 10000");
+  expect(pausedAt(-50, [["rustle", 20_000]])).toBe("silence at 10000");
 });

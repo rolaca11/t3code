@@ -42,6 +42,18 @@ export interface AssistDictation {
   readonly drop: () => void;
 }
 
+export function waitForTargetDraft(
+  readTarget: () => {
+    readonly waitForDraft?: (signal: AbortSignal) => Promise<void> | undefined;
+  } | null,
+  signal: AbortSignal,
+): Promise<void> | undefined {
+  const target = readTarget();
+  return target
+    ?.waitForDraft?.(signal)
+    ?.then(() => (readTarget() === target ? undefined : waitForTargetDraft(readTarget, signal)));
+}
+
 let nextRecording = 0;
 
 export function createAssistDictation(input: {
@@ -52,6 +64,7 @@ export function createAssistDictation(input: {
   let run: {
     readonly target: DetachedVoiceTarget;
     readonly waiting: AbortController;
+    readonly begun: PromiseWithResolvers<void>;
     started: boolean;
     showsDraft: (() => boolean) | null;
     sendBlocked: boolean;
@@ -68,19 +81,21 @@ export function createAssistDictation(input: {
   };
   const end = () => {
     run?.waiting.abort();
+    run?.begun.resolve();
     run = null;
   };
 
   return {
     state,
-    spoken() {
+    async spoken() {
       const own = run;
+      if (own === null) return;
+      await own.begun.promise;
       const speaking = () => {
-        if (own === null || run !== own) return false;
         const { phase } = input.session().getSnapshot().state;
-        return !own.started || phase === "preparing" || phase === "recording";
+        return run === own && (phase === "preparing" || phase === "recording");
       };
-      if (own === null || !speaking()) return Promise.resolve();
+      if (!speaking()) return;
       return new Promise((resolve) => {
         const finish = () => {
           unsubscribe();
@@ -100,6 +115,7 @@ export function createAssistDictation(input: {
       const attached = Promise.withResolvers<void>();
       const own: NonNullable<typeof run> = {
         waiting: new AbortController(),
+        begun: Promise.withResolvers<void>(),
         started: false,
         showsDraft: null,
         sendBlocked: false,
@@ -135,6 +151,7 @@ export function createAssistDictation(input: {
           if (!ready || isBusy()) return end();
           own.started = true;
           void input.session().start(own.target);
+          own.begun.resolve();
           if (state() === "done") end();
         });
     },

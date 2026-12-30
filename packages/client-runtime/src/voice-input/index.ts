@@ -48,9 +48,14 @@ export {
   VOICE_AUDIO_GRANT_STORAGE_KEY,
   voiceAudioGrantSavedKey,
 } from "./destination.ts";
-export { createAssistDictation, type DetachedVoiceTarget } from "./assistDictation.ts";
+export {
+  createAssistDictation,
+  waitForTargetDraft,
+  type DetachedVoiceTarget,
+} from "./assistDictation.ts";
 export { createAssistThread } from "./assistThread.ts";
 export { createDeferredTranscriber } from "./deferredTranscriber.ts";
+export { createOperateAnswerWait } from "./operateAnswer.ts";
 export { createSpeechPauseDetector } from "./speechPause.ts";
 export {
   createDeferredConnectionTranscriber,

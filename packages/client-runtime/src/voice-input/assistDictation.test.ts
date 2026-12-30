@@ -26,6 +26,7 @@ function setup(options: { readonly ready?: boolean; readonly phase?: VoiceInputP
     session: () => ({
       start: async (target) => {
         started.push(target);
+        update({});
         update({ phase: "recording", ownerKey: target.ownerKey, isDetached: true });
         recording.resolve(target);
       },

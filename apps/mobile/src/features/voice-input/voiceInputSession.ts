@@ -2,6 +2,7 @@ import {
   VoiceInputController,
   createSpeechPauseDetector,
   voiceInputBlocksSubmission,
+  waitForTargetDraft,
   type DetachedVoiceTarget,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
@@ -141,7 +142,7 @@ export class VoiceInputSession {
       canStart: () => this.canStart(this.snapshot.rawAudio),
       getRecordingHandler: () => this.target?.recordingHandler ?? null,
       onStateChange: (state) => this.handleStateChange(state),
-      waitForDraft: (signal) => this.target?.waitForDraft?.(signal),
+      waitForDraft: (signal) => waitForTargetDraft(() => this.target, signal),
       readDraft: () => {
         const draft = this.target?.readDraft() ?? null;
         const revision = this.target?.readResetGeneration?.() ?? draft?.text;
