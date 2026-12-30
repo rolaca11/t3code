@@ -1058,7 +1058,8 @@ export const Composer = memo(function Composer(props: {
     label: props.run !== undefined ? m(msg("Thread")) : m(msg("New thread")),
     readDraft: readDictationDraft,
     waitForDraft: async (signal) => {
-      if (globalVoiceSession.getSnapshot().pendingSend?.ownerKey === composerKey)
+      const { pendingSend } = globalVoiceSession.getSnapshot();
+      if (globalVoiceSession.isDeferred && pendingSend?.ownerKey === composerKey)
         await waitForOperateAnswer(environmentId, signal);
     },
     sendsAfterPause: () =>

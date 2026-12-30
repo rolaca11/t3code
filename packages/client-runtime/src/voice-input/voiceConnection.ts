@@ -4,6 +4,8 @@ import {
   sessionGrantsScope,
 } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Clock from "effect/Clock";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -65,18 +67,24 @@ export function createVoiceConnectionStateAtoms(input: {
   );
 }
 
+const LATE_CONNECTION_MILLIS = 10_000;
+
 export function createDeferredConnectionTranscriber(
   registry: AtomRegistry.AtomRegistry,
   connectionStateAtom: Atom.Atom<VoiceConnectionState>,
   transcriberFor: (connection: PreparedConnection) => VoiceTranscriber,
+  onLateConnection: () => void,
 ): VoiceTranscriber {
   return createDeferredTranscriber(async ({ signal }) => {
+    const waitingFrom = Effect.runSync(Clock.currentTimeMillis);
     const connection = await waitForAtom(
       registry,
       connectionStateAtom,
       (state): state is Exclude<VoiceConnectionState, "waiting"> => state !== "waiting",
       signal,
     );
+    if (Effect.runSync(Clock.currentTimeMillis) - waitingFrom >= LATE_CONNECTION_MILLIS)
+      onLateConnection();
     if (connection !== "unavailable") return transcriberFor(connection);
     throw new VoiceTranscriptionError({
       code: "unavailable",

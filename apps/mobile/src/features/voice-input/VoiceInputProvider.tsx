@@ -211,7 +211,9 @@ export const voiceInputAtom = Atom.make((get) => {
     getTranscriber: () => {
       if (session.isDeferred) {
         const grant = registry.get(voiceGrantAtom);
-        return grant ? createDeferredGrantTranscriber(registry, grant) : deferredLocalTranscriber;
+        return grant
+          ? createDeferredGrantTranscriber(registry, grant, () => session.dropPauseSend())
+          : deferredLocalTranscriber;
       }
       const route = registry.get(voiceRouteAtom);
       if (route) return route.transcriber;

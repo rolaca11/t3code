@@ -7,7 +7,10 @@ const SYLLABLES = [-22, -18, -25, -24, -30, -16, -20, -33, -27, -25];
 function pausedAt(
   noise: number,
   spans: ReadonlyArray<
-    readonly ["speech" | "quiet" | "rustle" | "bump" | "silent" | "missed", number]
+    readonly [
+      "speech" | "murmur" | "quiet" | "rustle" | "tick" | "bump" | "silent" | "missed",
+      number,
+    ]
   >,
 ) {
   const heardPause = createSpeechPauseDetector();
@@ -19,8 +22,10 @@ function pausedAt(
         const step = durationMillis / 100;
         const metering = {
           speech: SYLLABLES[step % SYLLABLES.length]!,
+          murmur: SYLLABLES[step % SYLLABLES.length]! - 30,
           quiet: noise + (step % 3),
           rustle: step % 2 === 0 ? -49 : -58,
+          tick: step % 10 === 5 ? -32 : -54,
           bump: -2,
           silent: -160,
         }[kind];
@@ -59,6 +64,12 @@ it("does not take soft speech after a bump, or audio it missed, for a pause", ()
       ["speech", 3_000],
     ]),
   ).toBeNull();
+  expect(
+    pausedAt(-55, [
+      ["speech", 1_600],
+      ["murmur", 6_000],
+    ]),
+  ).toBeNull();
 });
 
 it.each([-50, -30])("gives up after ten seconds of nothing but noise at %s dB", (noise) => {
@@ -87,4 +98,5 @@ it("gives up on noise that changed early on, or never gets loud enough to be spe
     ]),
   ).toBe("silence at 10000");
   expect(pausedAt(-50, [["rustle", 20_000]])).toBe("silence at 10000");
+  expect(pausedAt(-50, [["tick", 20_000]])).toBe("silence at 10000");
 });

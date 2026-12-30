@@ -307,11 +307,13 @@ function grantTranscriber(
 export function createDeferredGrantTranscriber(
   registry: AtomRegistry.AtomRegistry,
   grant: VoiceGrant,
+  onLateConnection: () => void,
 ): VoiceTranscriber {
   return createDeferredConnectionTranscriber(
     registry,
     grantConnection(grant).stateAtom,
     (connection) => grantTranscriber(registry, grant, connection),
+    onLateConnection,
   );
 }
 

@@ -55,17 +55,24 @@ export function createSpeechPauseDetector(): (sample: {
     );
     if (at - heardFrom < PAUSE_MILLIS) return null;
 
+    if (voice < SPEECH_DECIBELS) {
+      const mayBeSpeaking = samples.some(
+        (sample) => at - sample.at < SPEECH_MILLIS && sample.level >= SPEECH_DECIBELS,
+      );
+      return at - heardFrom >= SILENCE_MILLIS && !mayBeSpeaking ? "silence" : null;
+    }
+
     const [loudest, ...rest] = loudestFirst(samples);
     const others = rest[0]?.level ?? level;
     const top = loudest?.at === at ? level : others;
     const lowest = rest.at(-1)?.level ?? level;
     const bottom = lowest === QUIETEST_DECIBELS ? (rest.at(-2)?.level ?? lowest) : lowest;
-    const varies = (loudness: number) =>
-      loudness >= SPEECH_DECIBELS && loudness - bottom >= QUIET_SPREAD_DECIBELS;
-    if (varies(others)) steadyFrom = at - PAUSE_MILLIS;
-    if (varies(top)) return null;
-    if (voice >= Math.max(SPEECH_DECIBELS, top + SPEECH_ABOVE_QUIET_DECIBELS)) return "pause";
-    const silentFrom = voice < SPEECH_DECIBELS ? heardFrom : steadyFrom;
-    return at - silentFrom >= SILENCE_MILLIS ? "silence" : null;
+    if (others >= SPEECH_DECIBELS && others - bottom >= QUIET_SPREAD_DECIBELS) {
+      steadyFrom = at - PAUSE_MILLIS;
+    }
+    const isFlat = top - bottom < QUIET_SPREAD_DECIBELS;
+    if (isFlat && voice >= top + SPEECH_ABOVE_QUIET_DECIBELS) return "pause";
+    const mayBeSpeaking = !isFlat && top >= SPEECH_DECIBELS;
+    return at - steadyFrom >= SILENCE_MILLIS && !mayBeSpeaking ? "silence" : null;
   };
 }

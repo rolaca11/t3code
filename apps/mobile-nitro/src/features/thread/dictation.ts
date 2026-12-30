@@ -65,6 +65,10 @@ export function useDictation(
     const taken = draftRef.current;
     globalVoiceSession.attach({
       ...taken,
+      commitDraft: (text, selection) => {
+        const latest = draftRef.current.ownerKey === taken.ownerKey ? draftRef.current : taken;
+        latest.commitDraft(text, selection);
+      },
       sendsAfterPause: () =>
         draftRef.current.ownerKey === taken.ownerKey &&
         draftRef.current.sendsAfterPause?.() === true,

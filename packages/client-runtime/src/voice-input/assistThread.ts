@@ -35,6 +35,7 @@ export function createAssistThread<TProject>(input: {
   readonly onStillWaiting: () => void;
 }) {
   let current: AbortController | null = null;
+  let isSearching = false;
 
   type Target = ScratchThreadTarget<TProject>;
   const nextTarget = <Accepted extends Target>(
@@ -73,11 +74,10 @@ export function createAssistThread<TProject>(input: {
     const run = new AbortController();
     const { signal } = run;
     current = run;
+    isSearching = false;
     const showsDraft = input.shownScratchDraft();
-    if (showsDraft) {
-      run.abort();
-      return dictation.allowSend(showsDraft);
-    }
+    if (showsDraft) return dictation.allowSend(showsDraft);
+    isSearching = true;
     let startedOn = input.screen();
     let warned = false;
     const isWanted = () => {
@@ -114,15 +114,11 @@ export function createAssistThread<TProject>(input: {
     );
     search.abort();
     if (signal.aborted) return;
-    if (project === null || !isWanted()) {
-      run.abort();
-      return dictation.drop();
-    }
+    isSearching = false;
+    if (project === null || !isWanted()) return dictation.drop();
     input.whenNavigable(() => {
       const moved = warned && startedOn !== undefined && input.screen() !== startedOn;
-      const opens = isWanted() && !moved;
-      run.abort();
-      if (!opens) return;
+      if (!isWanted() || moved) return;
       let showsDraft: (() => boolean) | null = null;
       dictation.allowSend(() => showsDraft === null || showsDraft());
       showsDraft = input.openDraft(project);
@@ -137,13 +133,13 @@ export function createAssistThread<TProject>(input: {
         dictation.begin(() => void openDraft(dictation));
         return openDraft(dictation);
       }
-      const isOpening = current !== null && !current.signal.aborted;
-      if (isOpening && dictation.state() === "needs-draft") return Promise.resolve();
+      if (isSearching && dictation.state() === "needs-draft") return Promise.resolve();
       return openDraft(NO_DICTATION);
     },
     cancel(): void {
       current?.abort();
       current = null;
+      isSearching = false;
       input.dictation.drop();
     },
   };

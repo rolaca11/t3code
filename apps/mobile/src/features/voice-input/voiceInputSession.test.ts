@@ -168,6 +168,7 @@ describe("global voice input", () => {
   it.each([
     "before the draft opens",
     "in an empty draft",
+    "in an empty draft, long after",
     "in a filled draft",
     "in another draft",
     "microphone button",
@@ -175,13 +176,22 @@ describe("global voice input", () => {
     vi.useFakeTimers();
     try {
       let durationMillis = 0;
-      const { session } = createSession({
+      const { session, prepare } = createSession({
         sampleRecording: () => {
           durationMillis += 80;
           const speaking = durationMillis > 500 && durationMillis < 2_000;
           return { durationMillis, metering: speaking ? -15 : -55 };
         },
       });
+      if (where.endsWith("long after")) {
+        prepare.mockResolvedValue({
+          locale: "en-US",
+          transcribe: async () => {
+            session.dropPauseSend();
+            return "spoken text";
+          },
+        });
+      }
       const waiting = Promise.withResolvers<void>();
       const events: string[] = [];
       const draft: VoiceInputTarget = {
@@ -233,7 +243,7 @@ describe("global voice input", () => {
       }
       expect(session.controller.currentState.phase).toBe("idle");
       expect(events).toEqual(
-        ["in a filled draft", "in another draft"].includes(where)
+        ["in a filled draft", "in another draft", "in an empty draft, long after"].includes(where)
           ? ["wait", "commit"]
           : ["wait", "commit", "send"],
       );

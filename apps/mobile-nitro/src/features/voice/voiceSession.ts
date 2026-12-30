@@ -212,6 +212,7 @@ class GlobalVoiceSession {
   private deferred: DetachedVoiceTarget["detached"] | null = null;
   private heardPause: ReturnType<typeof createSpeechPauseDetector> | null = null;
   private sendsOnAttach = false;
+  private sendsByPause = false;
   private snapshot: VoiceInputSnapshot = EMPTY_SNAPSHOT;
   private readonly listeners = new Set<() => void>();
   private meteringTimer: ReturnType<typeof setInterval> | null = null;
@@ -238,6 +239,10 @@ class GlobalVoiceSession {
   };
 
   readonly getSnapshot = (): VoiceInputSnapshot => this.snapshot;
+
+  get isDeferred(): boolean {
+    return this.deferred !== null;
+  }
 
   setOwnerFocused(ownerKey: string, focused: boolean): void {
     if (this.snapshot.focusedOwners.has(ownerKey) === focused) return;
@@ -300,8 +305,13 @@ class GlobalVoiceSession {
       this.deferred?.maySend() === true &&
       this.snapshot.focusedOwners.has(ownerKey) &&
       this.target?.sendsAfterPause?.() === true &&
-      this.queueSend(ownerKey)
+      this.queueSend(ownerKey, true)
     );
+  }
+
+  private dropPauseSend(): void {
+    this.sendsOnAttach = false;
+    if (this.sendsByPause) this.setPendingSend(null);
   }
 
   private canStart(rawAudio: boolean): boolean {
@@ -313,7 +323,7 @@ class GlobalVoiceSession {
   }
 
   /** Finish recording and hold the send until the audio or transcript reaches the draft. */
-  queueSend(ownerKey: string): boolean {
+  queueSend(ownerKey: string, byPause = false): boolean {
     const phase = this.controller?.currentState.phase;
     if (
       this.target?.ownerKey !== ownerKey ||
@@ -322,6 +332,7 @@ class GlobalVoiceSession {
     ) {
       return false;
     }
+    this.sendsByPause = byPause;
     this.setPendingSend({ ownerKey, committed: false });
     if (phase === "recording") void this.controller?.stop();
     return true;
@@ -402,7 +413,9 @@ class GlobalVoiceSession {
       getTranscriber: () => {
         if (this.deferred) {
           const grant = appAtomRegistry.get(voiceGrantAtom);
-          return grant ? createDeferredGrantTranscriber(grant) : deferredLocalTranscriber;
+          return grant
+            ? createDeferredGrantTranscriber(grant, () => this.dropPauseSend())
+            : deferredLocalTranscriber;
         }
         const route = appAtomRegistry.get(voiceRouteAtom);
         if (route !== null) return route.transcriber;

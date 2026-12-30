@@ -308,11 +308,15 @@ function grantTranscriber(
   );
 }
 
-export function createDeferredGrantTranscriber(grant: VoiceGrant): VoiceTranscriber {
+export function createDeferredGrantTranscriber(
+  grant: VoiceGrant,
+  onLateConnection: () => void,
+): VoiceTranscriber {
   return createDeferredConnectionTranscriber(
     appAtomRegistry,
     grantConnection(grant).stateAtom,
     (connection) => grantTranscriber(appAtomRegistry, grant, connection),
+    onLateConnection,
   );
 }
 

@@ -115,6 +115,7 @@ export class VoiceInputSession {
   private pendingSend: {
     readonly ownerKey: string;
     readonly send: () => void;
+    readonly byPause: boolean;
     committed: boolean;
   } | null = null;
   private snapshot: VoiceInputSnapshot = {
@@ -265,7 +266,7 @@ export class VoiceInputSession {
   }
 
   /** Finish recording and send once the audio or transcript is in the owner's draft. */
-  queueSend(ownerKey: string, send: () => void): boolean {
+  queueSend(ownerKey: string, send: () => void, byPause = false): boolean {
     const phase = this.controller.currentState.phase;
     if (
       this.ownerKey !== ownerKey ||
@@ -274,10 +275,17 @@ export class VoiceInputSession {
     ) {
       return false;
     }
-    this.pendingSend = { ownerKey, send, committed: false };
+    this.pendingSend = { ownerKey, send, byPause, committed: false };
     this.publish({ ...this.snapshot, pendingSendOwnerKey: ownerKey });
     if (phase === "recording") void this.controller.stop();
     return true;
+  }
+
+  dropPauseSend(): void {
+    this.sendsOnAttach = false;
+    if (!this.pendingSend?.byPause) return;
+    this.pendingSend = null;
+    this.publish({ ...this.snapshot, pendingSendOwnerKey: null });
   }
 
   start(target: VoiceInputTarget): Promise<void> {
@@ -330,7 +338,7 @@ export class VoiceInputSession {
     )
       return false;
     const send = this.target?.sendAfterPause?.();
-    return send ? this.queueSend(ownerKey, send) : false;
+    return send ? this.queueSend(ownerKey, send, true) : false;
   }
 
   private canStart(rawAudio: boolean): boolean {

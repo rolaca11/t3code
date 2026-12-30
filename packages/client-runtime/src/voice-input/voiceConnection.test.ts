@@ -3,7 +3,7 @@ import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import type { EnvironmentCatalogState } from "../state/connections.ts";
@@ -36,24 +36,42 @@ function setup(initial: Presentation) {
     sessionStateAtom: () => Atom.make(AsyncResult.initial()),
     preparedConnectionValueAtom: () => Atom.make(Option.none()),
   })(LAPTOP);
+  const onLateConnection = vi.fn();
   const transcribe = async () => {
-    const transcriber = createDeferredConnectionTranscriber(registry, stateAtom, () => {
-      throw new Error("not connected");
-    });
+    const transcriber = createDeferredConnectionTranscriber(
+      registry,
+      stateAtom,
+      () => {
+        throw new Error("not connected");
+      },
+      onLateConnection,
+    );
     const { signal } = new AbortController();
     return (await transcriber.prepare({ signal })).transcribe("voice.m4a", { signal });
   };
-  return { catalogAtom, presentationAtom, registry, stateAtom, transcribe };
+  return { catalogAtom, onLateConnection, presentationAtom, registry, stateAtom, transcribe };
 }
 
 it("keeps waiting for a machine that is reconnecting, then fails once it cannot transcribe", async () => {
-  const { presentationAtom, registry, stateAtom, transcribe } = setup(
+  const { onLateConnection, presentationAtom, registry, stateAtom, transcribe } = setup(
     presentation("reconnecting", false),
   );
   expect(registry.get(stateAtom)).toBe("waiting");
-  const text = transcribe();
-  registry.set(presentationAtom, presentation("connected", false));
-  await expect(text).rejects.toThrow("Voice transcription is not available.");
+  const now = vi.spyOn(Date, "now").mockReturnValue(0);
+  for (const [waited, late] of [
+    [9_000, 0],
+    [11_000, 1],
+  ] as const) {
+    registry.set(presentationAtom, presentation("reconnecting", false));
+    now.mockReturnValue(0);
+    const text = transcribe();
+    await Promise.resolve();
+    now.mockReturnValue(waited);
+    registry.set(presentationAtom, presentation("connected", false));
+    await expect(text).rejects.toThrow("Voice transcription is not available.");
+    expect(onLateConnection).toHaveBeenCalledTimes(late);
+  }
+  now.mockRestore();
 });
 
 it("fails for a machine that was removed or refuses this device, and waits for one still signing in", () => {
