@@ -172,6 +172,8 @@ describe("global voice input", () => {
     "in an empty draft, long after",
     "in a filled draft",
     "in a draft that a share fills",
+    "in an empty draft, then the phone is locked",
+    "in an empty draft, then the app is left for long",
     "in another draft",
     "microphone button",
   ])("handles a pause after speech (%s)", async (where) => {
@@ -192,6 +194,11 @@ describe("global voice input", () => {
           transcribe: async () => {
             if (where.endsWith("long after")) session.dropPauseSend();
             if (where.endsWith("fills")) filled = true;
+            const left = where.includes("locked") ? 5_000 : where.includes("left") ? 11_000 : null;
+            if (left !== null) {
+              void session.appMovedToBackground();
+              vi.setSystemTime(Date.now() + left);
+            }
             return "spoken text";
           },
         });
@@ -248,7 +255,11 @@ describe("global voice input", () => {
       }
       expect(session.controller.currentState.phase).toBe("idle");
       expect(events).toEqual(
-        where === "before the draft opens" || where === "in an empty draft"
+        [
+          "before the draft opens",
+          "in an empty draft",
+          "in an empty draft, then the phone is locked",
+        ].includes(where)
           ? ["wait", "commit", "send"]
           : ["wait", "commit"],
       );

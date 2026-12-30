@@ -111,4 +111,13 @@ it("does not send what it heard once the speech is long over", () => {
       ["quiet", 3_000],
     ]),
   ).toBe("silence at 8000");
+  expect(
+    pausedAt(-50, [
+      ["speech", 2_000],
+      ["rustle", 5_200],
+      ["bump", 100],
+      ["rustle", 700],
+      ["quiet", 3_000],
+    ]),
+  ).toBe("silence at 10000");
 });

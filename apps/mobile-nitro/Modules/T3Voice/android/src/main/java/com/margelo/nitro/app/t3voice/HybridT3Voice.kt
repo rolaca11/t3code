@@ -212,8 +212,8 @@ class HybridT3Voice : HybridT3VoiceSpec() {
               continue
             }
             output.write(buffer, 0, read)
-            bytesWritten.addAndGet(read.toLong())
             latestMeteringDb = computeDecibels(buffer, read)
+            bytesWritten.addAndGet(read.toLong())
           }
         }
       } catch (_: Throwable) {
@@ -412,6 +412,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
     val writeEnd = pipe[1]
     val requested = locale.trim().ifEmpty { Locale.getDefault().toLanguageTag() }
 
+    val heardAll = AtomicBoolean(false)
     val feeder = Thread({
       try {
         FileInputStream(file).use { input ->
@@ -433,6 +434,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
             }
             input.copyTo(output, bufferSize = 8192)
             output.flush()
+            heardAll.set(true)
           }
         }
       } catch (_: Throwable) {
@@ -456,13 +458,14 @@ class HybridT3Voice : HybridT3VoiceSpec() {
 
         val settled = AtomicBoolean(false)
         val segments = StringBuilder()
+        var inSpeech = false
 
         fun cleanup() {
           mainHandler.post { runCatching { recognizer.destroy() } }
           runCatching { readEnd.close() }
         }
 
-        fun succeed(text: String, isComplete: Boolean = true) {
+        fun succeed(text: String, isComplete: Boolean) {
           if (!settled.compareAndSet(false, true)) return
           cleanup()
           if (cont.isActive) cont.resume(VoiceTranscript(text.trim(), isComplete))
@@ -481,14 +484,18 @@ class HybridT3Voice : HybridT3VoiceSpec() {
 
         recognizer.setRecognitionListener(object : RecognitionListener {
           override fun onReadyForSpeech(params: Bundle?) = Unit
-          override fun onBeginningOfSpeech() = Unit
           override fun onRmsChanged(rmsdB: Float) = Unit
           override fun onBufferReceived(buffer: ByteArray?) = Unit
           override fun onEndOfSpeech() = Unit
           override fun onEvent(eventType: Int, params: Bundle?) = Unit
           override fun onPartialResults(partialResults: Bundle?) = Unit
 
+          override fun onBeginningOfSpeech() {
+            inSpeech = true
+          }
+
           override fun onSegmentResults(segmentResults: Bundle) {
+            inSpeech = false
             val best = segmentResults
               .getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
               ?.firstOrNull()
@@ -501,7 +508,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
 
           override fun onEndOfSegmentedSession() {
             mainHandler.removeCallbacks(timeoutRunnable)
-            succeed(segments.toString())
+            succeed(segments.toString(), isComplete = true)
           }
 
           override fun onResults(results: Bundle?) {
@@ -514,13 +521,13 @@ class HybridT3Voice : HybridT3VoiceSpec() {
               if (segments.isNotEmpty()) segments.append(' ')
               segments.append(best)
             }
-            succeed(segments.toString())
+            succeed(segments.toString(), isComplete = heardAll.get())
           }
 
           override fun onError(error: Int) {
             mainHandler.removeCallbacks(timeoutRunnable)
             if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-              succeed(segments.toString(), isComplete = error != SpeechRecognizer.ERROR_NO_MATCH)
+              succeed(segments.toString(), isComplete = heardAll.get() && !inSpeech)
             } else {
               fail(IllegalStateException("On-device speech recognition failed (code $error)"))
             }

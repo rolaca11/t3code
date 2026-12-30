@@ -106,6 +106,7 @@ export class VoiceInputSession {
   private deferred: DetachedVoiceTarget["detached"] | null = null;
   private heardPause: ReturnType<typeof createSpeechPauseDetector> | null = null;
   private pausedAt: number | null = null;
+  private leftAppAt: number | null = null;
   private nextTranscriptId = 0;
   private transcript: {
     id: number;
@@ -153,7 +154,11 @@ export class VoiceInputSession {
           : null;
       },
       commitDraft: (text, selection, rebase) => {
-        if (this.pendingSend?.byPause && !this.target?.sendAfterPause?.()) this.dropPauseSend();
+        if (
+          this.pendingSend?.byPause &&
+          (isPauseSendLate(this.leftAppAt) || !this.target?.sendAfterPause?.())
+        )
+          this.dropPauseSend();
         // Native events can outlive the hook that started the recording, including after navigation.
         if (rebase && this.target?.readResetGeneration) {
           this.transcript = { id: ++this.nextTranscriptId, text, rebase };
@@ -283,6 +288,11 @@ export class VoiceInputSession {
     return true;
   }
 
+  appMovedToBackground(): Promise<void> | void {
+    this.leftAppAt ??= Date.now();
+    return this.controller.appMovedToBackground();
+  }
+
   dropPauseSend(): void {
     this.pausedAt = null;
     if (!this.pendingSend?.byPause) return;
@@ -301,6 +311,7 @@ export class VoiceInputSession {
     }
     this.pendingSend = null;
     this.pausedAt = null;
+    this.leftAppAt = null;
     this.transcript = null;
     if (target.ownerKey !== this.ownerKey) this.recordingKey = target.ownerKey;
     this.publish({ ...this.snapshot, rawAudio, draftHadText: this.bind(target) });
@@ -318,8 +329,7 @@ export class VoiceInputSession {
       isDetached: false,
       draftHadText,
     });
-    if (this.pausedAt !== null && Date.now() - this.pausedAt < PAUSE_SEND_LIMIT_MILLIS)
-      this.queuePauseSend();
+    if (this.pausedAt !== null && !isPauseSendLate(this.pausedAt)) this.queuePauseSend();
     this.pausedAt = null;
     detached.attach();
   }
@@ -444,6 +454,10 @@ export class VoiceInputSession {
     this.snapshot = snapshot;
     for (const listener of this.listeners) listener();
   }
+}
+
+function isPauseSendLate(since: number | null): boolean {
+  return since !== null && Date.now() - since >= PAUSE_SEND_LIMIT_MILLIS;
 }
 
 function capturesAudio(phase: VoiceInputPhase): boolean {

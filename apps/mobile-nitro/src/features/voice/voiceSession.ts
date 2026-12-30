@@ -173,6 +173,10 @@ const EMPTY_SNAPSHOT: VoiceInputSnapshot = {
   isDetached: false,
 };
 
+function isPauseSendLate(since: number | null): boolean {
+  return since !== null && Date.now() - since >= PAUSE_SEND_LIMIT_MILLIS;
+}
+
 function capturesAudio(phase: VoiceInputPhase): boolean {
   return phase === "preparing" || phase === "recording";
 }
@@ -189,7 +193,8 @@ function canStartVoice(rawAudio: boolean): boolean {
 function canRecordDeferred(): boolean {
   return (
     readPreferences().dictationEnabled &&
-    (appAtomRegistry.get(voiceGrantAtom) !== null || localSpeechKnown !== false)
+    (appAtomRegistry.get(voiceGrantAtom) !== null ||
+      (localSpeechKnown ?? getNativeVoice().isAppleSpeechAvailable()))
   );
 }
 
@@ -214,6 +219,7 @@ class GlobalVoiceSession {
   private deferred: DetachedVoiceTarget["detached"] | null = null;
   private heardPause: ReturnType<typeof createSpeechPauseDetector> | null = null;
   private pausedAt: number | null = null;
+  private leftAppAt: number | null = null;
   private sendsByPause = false;
   private snapshot: VoiceInputSnapshot = EMPTY_SNAPSHOT;
   private readonly listeners = new Set<() => void>();
@@ -272,6 +278,7 @@ class GlobalVoiceSession {
     if (target.ownerKey !== this.target?.ownerKey) this.recordingKey = target.ownerKey;
     this.target = target;
     this.pausedAt = null;
+    this.leftAppAt = null;
     this.setPendingSend(null);
     this.publish({ ...this.snapshot, rawAudio });
     return controller.start();
@@ -287,8 +294,7 @@ class GlobalVoiceSession {
       label: target.label ?? null,
       isDetached: false,
     });
-    if (this.pausedAt !== null && Date.now() - this.pausedAt < PAUSE_SEND_LIMIT_MILLIS)
-      this.queuePauseSend();
+    if (this.pausedAt !== null && !isPauseSendLate(this.pausedAt)) this.queuePauseSend();
     this.pausedAt = null;
     detached.attach();
   }
@@ -404,6 +410,7 @@ class GlobalVoiceSession {
     });
     this.unsubscribeAppState = onAppStateChange((state) => {
       if (state === "background") {
+        this.leftAppAt ??= Date.now();
         void this.controller?.appMovedToBackground();
       }
     });
@@ -452,7 +459,8 @@ class GlobalVoiceSession {
         return draft && { ...draft, ownerKey: this.recordingKey ?? draft.ownerKey };
       },
       commitDraft: (text, selection) => {
-        if (this.sendsByPause && this.target?.sendsAfterPause?.() !== true) this.dropPauseSend();
+        if (isPauseSendLate(this.leftAppAt) || this.target?.sendsAfterPause?.() !== true)
+          this.dropPauseSend();
         this.target?.commitDraft(text, selection);
       },
       onDraftCommitted: () => {
