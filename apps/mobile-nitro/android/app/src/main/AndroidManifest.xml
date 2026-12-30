@@ -63,6 +63,15 @@
       android:exported="false"
       android:targetActivity=".MainActivity" />
 
+    <activity
+      android:name=".AssistantLaunchActivity"
+      android:excludeFromRecents="true"
+      android:exported="false"
+      android:noHistory="true"
+      android:process=":assistant"
+      android:taskAffinity=""
+      android:theme="@android:style/Theme.NoDisplay" />
+
     <service
       android:name=".T3AssistantService"
       android:enabled="@bool/t3_assistant_enabled"

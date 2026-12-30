@@ -1,5 +1,6 @@
 package com.t3tools.nitrotrial
 
+import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -11,6 +12,7 @@ import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
 
 internal const val ASSISTANT_GESTURE_ALIAS = "com.t3tools.nitrotrial.AssistantGesture"
+private const val EXTRA_RECORDS = "records"
 
 class T3AssistantService : VoiceInteractionService() {
   override fun onReady() {
@@ -31,14 +33,27 @@ private class AssistantSession(context: Context) : VoiceInteractionSession(conte
   }
 
   override fun onShow(args: Bundle?, showFlags: Int) {
-    val launch = Intent(Intent.ACTION_ASSIST)
-      .setPackage(context.packageName)
-      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     val byGesture = (showFlags and SHOW_SOURCE_ASSIST_GESTURE) != 0
     val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
-    if (byGesture && !locked) launch.setClassName(context, ASSISTANT_GESTURE_ALIAS)
-    context.startActivity(launch)
+    startAssistantActivity(
+      Intent(context, AssistantLaunchActivity::class.java)
+        .putExtra(EXTRA_RECORDS, byGesture && !locked),
+    )
     hide()
+  }
+}
+
+class AssistantLaunchActivity : Activity() {
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    val launch = Intent(Intent.ACTION_ASSIST)
+      .setPackage(packageName)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (intent.getBooleanExtra(EXTRA_RECORDS, false)) {
+      launch.setClassName(this, ASSISTANT_GESTURE_ALIAS)
+    }
+    startActivity(launch)
+    finish()
   }
 }
 
