@@ -14,6 +14,7 @@ function pausedAt(
         | "murmur"
         | "quiet"
         | "rustle"
+        | "chatter"
         | "tick"
         | "fan"
         | "bump"
@@ -37,6 +38,7 @@ function pausedAt(
           murmur: SYLLABLES[step % SYLLABLES.length]! - 30,
           quiet: noise + (step % 3),
           rustle: step % 2 === 0 ? -49 : -58,
+          chatter: step % 2 === 0 ? -42 : -52,
           tick: step % 10 === 5 ? -32 : -54,
           fan: step % 10 === 5 ? -20 : -40 + (step % 3),
           bump: -2,
@@ -148,4 +150,11 @@ it("does not send what it heard once the speech is long over", () => {
       ["quiet", 3_000],
     ]),
   ).toBe("silence at 10400");
+  expect(
+    pausedAt(-56, [
+      ["soft", 2_000],
+      ["chatter", 20_000],
+      ["quiet", 3_000],
+    ]),
+  ).toBe("silence at 23700");
 });

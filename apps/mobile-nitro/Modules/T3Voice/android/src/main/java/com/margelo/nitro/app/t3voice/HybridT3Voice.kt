@@ -467,13 +467,11 @@ class HybridT3Voice : HybridT3VoiceSpec() {
 
         fun succeed(isFinal: Boolean) {
           if (!settled.compareAndSet(false, true)) return
-          val hasReadAll = runCatching {
+          val isComplete = isFinal && heardAll.get() && runCatching {
             FileInputStream(readEnd.fileDescriptor).available() == 0
           }.getOrDefault(false)
           cleanup()
-          if (cont.isActive) {
-            cont.resume(VoiceTranscript(segments.toString().trim(), isFinal && heardAll.get() && hasReadAll))
-          }
+          if (cont.isActive) cont.resume(VoiceTranscript(segments.toString().trim(), isComplete))
         }
 
         fun fail(err: Throwable) {

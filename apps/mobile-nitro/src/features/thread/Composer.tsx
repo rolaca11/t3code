@@ -1064,6 +1064,7 @@ export const Composer = memo(function Composer(props: {
     },
     sendsAfterPause: () =>
       props.isScratchDraft === true &&
+      !securingPaste.current &&
       readDictationDraft().text.trim() === "" &&
       readDraftAttachments(draftKey).length === 0 &&
       !draftImportsPending(draftKey),

@@ -600,6 +600,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       return props.isScratchDraft !== true ||
         text.trim() !== "" ||
         attachments.length > 0 ||
+        appAtomRegistry.get(composerContextImportsAtom)[composerDraftKey] ||
         nativePasteSubmit.isPending()
         ? null
         : nativePasteSubmit.afterDictation();
