@@ -1,4 +1,5 @@
 import {
+  PAUSE_SEND_LIMIT_MILLIS,
   VoiceInputController,
   createSpeechPauseDetector,
   voiceInputBlocksSubmission,
@@ -104,7 +105,7 @@ export class VoiceInputSession {
   private recordingKey: string | null = null;
   private deferred: DetachedVoiceTarget["detached"] | null = null;
   private heardPause: ReturnType<typeof createSpeechPauseDetector> | null = null;
-  private sendsOnAttach = false;
+  private pausedAt: number | null = null;
   private nextTranscriptId = 0;
   private transcript: {
     id: number;
@@ -152,6 +153,7 @@ export class VoiceInputSession {
           : null;
       },
       commitDraft: (text, selection, rebase) => {
+        if (this.pendingSend?.byPause && !this.target?.sendAfterPause?.()) this.dropPauseSend();
         // Native events can outlive the hook that started the recording, including after navigation.
         if (rebase && this.target?.readResetGeneration) {
           this.transcript = { id: ++this.nextTranscriptId, text, rebase };
@@ -282,7 +284,7 @@ export class VoiceInputSession {
   }
 
   dropPauseSend(): void {
-    this.sendsOnAttach = false;
+    this.pausedAt = null;
     if (!this.pendingSend?.byPause) return;
     this.pendingSend = null;
     this.publish({ ...this.snapshot, pendingSendOwnerKey: null });
@@ -298,7 +300,7 @@ export class VoiceInputSession {
       return Promise.resolve();
     }
     this.pendingSend = null;
-    this.sendsOnAttach = false;
+    this.pausedAt = null;
     this.transcript = null;
     if (target.ownerKey !== this.ownerKey) this.recordingKey = target.ownerKey;
     this.publish({ ...this.snapshot, rawAudio, draftHadText: this.bind(target) });
@@ -316,15 +318,16 @@ export class VoiceInputSession {
       isDetached: false,
       draftHadText,
     });
-    if (this.sendsOnAttach) this.queuePauseSend();
-    this.sendsOnAttach = false;
+    if (this.pausedAt !== null && Date.now() - this.pausedAt < PAUSE_SEND_LIMIT_MILLIS)
+      this.queuePauseSend();
+    this.pausedAt = null;
     detached.attach();
   }
 
   private finishAfterPause(heard: "pause" | "silence"): void {
     this.heardPause = null;
     if (heard === "silence") return void this.controller.stop();
-    if (this.snapshot.isDetached) this.sendsOnAttach = true;
+    if (this.snapshot.isDetached) this.pausedAt = Date.now();
     else if (this.queuePauseSend()) return;
     void this.controller.stop();
   }

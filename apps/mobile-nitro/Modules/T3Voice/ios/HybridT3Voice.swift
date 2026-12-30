@@ -185,10 +185,11 @@ final class HybridT3Voice: HybridT3VoiceSpec {
     }
   }
 
-  func transcribeWithAppleSpeech(path: String, locale: String) throws -> any Promise<String> {
+  func transcribeWithAppleSpeech(path: String, locale: String) throws -> any Promise<VoiceTranscript> {
     return .async {
       guard #available(iOS 26, *) else { throw RuntimeError("On-device transcription needs iOS 26") }
-      return try await AppleSpeechEngine.transcribe(locale, file: URL(fileURLWithPath: path))
+      let text = try await AppleSpeechEngine.transcribe(locale, file: URL(fileURLWithPath: path))
+      return VoiceTranscript(text: text, isComplete: true)
     }
   }
 }

@@ -8,7 +8,7 @@ function pausedAt(
   noise: number,
   spans: ReadonlyArray<
     readonly [
-      "speech" | "murmur" | "quiet" | "rustle" | "tick" | "bump" | "silent" | "missed",
+      "speech" | "murmur" | "quiet" | "rustle" | "tick" | "fan" | "bump" | "silent" | "missed",
       number,
     ]
   >,
@@ -26,6 +26,7 @@ function pausedAt(
           quiet: noise + (step % 3),
           rustle: step % 2 === 0 ? -49 : -58,
           tick: step % 10 === 5 ? -32 : -54,
+          fan: step % 10 === 5 ? -20 : -40 + (step % 3),
           bump: -2,
           silent: -160,
         }[kind];
@@ -89,7 +90,7 @@ it("gives up on noise that changed early on, or never gets loud enough to be spe
       ["silent", 1_000],
       ["quiet", 20_000],
     ]),
-  ).toBe("silence at 10800");
+  ).toBe("silence at 11600");
   expect(
     pausedAt(-35, [
       ["quiet", 2_500],
@@ -99,4 +100,15 @@ it("gives up on noise that changed early on, or never gets loud enough to be spe
   ).toBe("silence at 10000");
   expect(pausedAt(-50, [["rustle", 20_000]])).toBe("silence at 10000");
   expect(pausedAt(-50, [["tick", 20_000]])).toBe("silence at 10000");
+  expect(pausedAt(-50, [["fan", 20_000]])).toBe("silence at 10000");
+});
+
+it("does not send what it heard once the speech is long over", () => {
+  expect(
+    pausedAt(-50, [
+      ["speech", 2_000],
+      ["rustle", 4_000],
+      ["quiet", 3_000],
+    ]),
+  ).toBe("silence at 8000");
 });

@@ -49,6 +49,7 @@ export {
   voiceAudioGrantSavedKey,
 } from "./destination.ts";
 export {
+  PAUSE_SEND_LIMIT_MILLIS,
   createAssistDictation,
   waitForTargetDraft,
   type DetachedVoiceTarget,

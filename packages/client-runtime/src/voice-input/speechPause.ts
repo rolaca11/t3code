@@ -1,4 +1,5 @@
 const PAUSE_MILLIS = 2_000;
+const LONGEST_PAUSE_MILLIS = 5_000;
 const SILENCE_MILLIS = 10_000;
 const SPEECH_MILLIS = 300;
 const SPEECH_SPAN_MILLIS = 1_000;
@@ -8,6 +9,7 @@ const QUIETEST_DECIBELS = -60;
 const SPEECH_DECIBELS = -45;
 const SPEECH_ABOVE_QUIET_DECIBELS = 8;
 const QUIET_SPREAD_DECIBELS = 7;
+const VOICED_SPREAD_DECIBELS = 15;
 
 interface Sample {
   readonly at: number;
@@ -36,6 +38,7 @@ export function createSpeechPauseDetector(): (sample: {
   let last = 0;
   let voice = QUIETEST_DECIBELS;
   let steadyFrom = 0;
+  let voicedAt = 0;
 
   return ({ durationMillis: at, metering }) => {
     const millis = at - last;
@@ -49,30 +52,31 @@ export function createSpeechPauseDetector(): (sample: {
     }
     const level = Math.max(metering, QUIETEST_DECIBELS);
     samples = [...samples.filter((sample) => at - sample.at < PAUSE_MILLIS), { at, millis, level }];
-    voice = Math.max(
-      voice,
-      sustainedLevel(samples.filter((sample) => at - sample.at < SPEECH_SPAN_MILLIS)),
+    const sustained = sustainedLevel(
+      samples.filter((sample) => at - sample.at < SPEECH_SPAN_MILLIS),
     );
+    voice = Math.max(voice, sustained);
+    if (level >= voice - VOICED_SPREAD_DECIBELS) voicedAt = at;
     if (at - heardFrom < PAUSE_MILLIS) return null;
 
-    if (voice < SPEECH_DECIBELS) {
-      const mayBeSpeaking = samples.some(
-        (sample) => at - sample.at < SPEECH_MILLIS && sample.level >= SPEECH_DECIBELS,
-      );
-      return at - heardFrom >= SILENCE_MILLIS && !mayBeSpeaking ? "silence" : null;
-    }
-
-    const [loudest, ...rest] = loudestFirst(samples);
-    const others = rest[0]?.level ?? level;
-    const top = loudest?.at === at ? level : others;
+    const ranked = loudestFirst(samples);
+    const [loudest, ...rest] = ranked;
+    const top = loudest?.at === at ? level : (rest[0]?.level ?? level);
     const lowest = rest.at(-1)?.level ?? level;
     const bottom = lowest === QUIETEST_DECIBELS ? (rest.at(-2)?.level ?? lowest) : lowest;
-    if (others >= SPEECH_DECIBELS && others - bottom >= QUIET_SPREAD_DECIBELS) {
-      steadyFrom = at - PAUSE_MILLIS;
-    }
-    const isFlat = top - bottom < QUIET_SPREAD_DECIBELS;
-    if (isFlat && voice >= top + SPEECH_ABOVE_QUIET_DECIBELS) return "pause";
-    const mayBeSpeaking = !isFlat && top >= SPEECH_DECIBELS;
-    return at - steadyFrom >= SILENCE_MILLIS && !mayBeSpeaking ? "silence" : null;
+    if (
+      top - bottom < QUIET_SPREAD_DECIBELS &&
+      voice >= Math.max(SPEECH_DECIBELS, top + SPEECH_ABOVE_QUIET_DECIBELS)
+    )
+      return at - voicedAt < LONGEST_PAUSE_MILLIS ? "pause" : "silence";
+
+    const background = ranked[Math.floor(ranked.length * 0.8)]?.level ?? level;
+    const loud = Math.max(SPEECH_DECIBELS, background + QUIET_SPREAD_DECIBELS);
+    if (sustained >= loud) steadyFrom = at - SPEECH_SPAN_MILLIS;
+    const silentFrom = voice < SPEECH_DECIBELS ? heardFrom : steadyFrom;
+    if (at - silentFrom < SILENCE_MILLIS) return null;
+    return samples.some((sample) => at - sample.at < SPEECH_MILLIS && sample.level >= loud)
+      ? null
+      : "silence";
   };
 }

@@ -595,10 +595,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     readSelection: () => captureComposerDraftInsertion(composerDraftKey),
     hidden: props.hidden,
     takesDetachedRecording: props.isScratchDraft === true,
-    sendAfterPause: () =>
-      props.isScratchDraft !== true || hasContent || nativePasteSubmit.isPending()
+    sendAfterPause: () => {
+      const { text, attachments } = getComposerDraftSnapshot(composerDraftKey);
+      return props.isScratchDraft !== true ||
+        text.trim() !== "" ||
+        attachments.length > 0 ||
+        nativePasteSubmit.isPending()
         ? null
-        : nativePasteSubmit.afterDictation(),
+        : nativePasteSubmit.afterDictation();
+    },
     waitToSend: (signal) => waitForOperateAnswer(props.environmentId, signal),
     onChangeDraftMessage: (text, selection) => {
       setComposerDraftText(composerDraftKey, text);

@@ -34,6 +34,16 @@ export type Dictation = {
   readonly takeQueuedSend: () => boolean;
 };
 
+function commitToLatest(
+  draftRef: { readonly current: VoiceInputTarget },
+  captured: VoiceInputTarget,
+): VoiceInputTarget["commitDraft"] {
+  return (text, selection) => {
+    const latest = draftRef.current.ownerKey === captured.ownerKey ? draftRef.current : captured;
+    latest.commitDraft(text, selection);
+  };
+}
+
 /**
  * Dictation into one draft, backed by the app-wide GlobalVoiceSession so recording and
  * transcription keep running if the user navigates away (with GlobalVoiceInputControl showing
@@ -65,10 +75,7 @@ export function useDictation(
     const taken = draftRef.current;
     globalVoiceSession.attach({
       ...taken,
-      commitDraft: (text, selection) => {
-        const latest = draftRef.current.ownerKey === taken.ownerKey ? draftRef.current : taken;
-        latest.commitDraft(text, selection);
-      },
+      commitDraft: commitToLatest(draftRef, taken),
       sendsAfterPause: () =>
         draftRef.current.ownerKey === taken.ownerKey &&
         draftRef.current.sendsAfterPause?.() === true,
@@ -100,7 +107,10 @@ export function useDictation(
         voiceInputBlocksSubmission(snapshot.state)
       )
         return;
-      void globalVoiceSession.start(captured);
+      void globalVoiceSession.start({
+        ...captured,
+        commitDraft: commitToLatest(draftRef, captured),
+      });
     },
     stop: () => globalVoiceSession.stop(),
     cancel: () => globalVoiceSession.cancel(draft.ownerKey),

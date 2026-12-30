@@ -167,9 +167,11 @@ describe("global voice input", () => {
 
   it.each([
     "before the draft opens",
+    "before the draft opens, long after",
     "in an empty draft",
     "in an empty draft, long after",
     "in a filled draft",
+    "in a draft that a share fills",
     "in another draft",
     "microphone button",
   ])("handles a pause after speech (%s)", async (where) => {
@@ -183,11 +185,13 @@ describe("global voice input", () => {
           return { durationMillis, metering: speaking ? -15 : -55 };
         },
       });
-      if (where.endsWith("long after")) {
+      let filled = where === "in a filled draft";
+      if (where.startsWith("in ")) {
         prepare.mockResolvedValue({
           locale: "en-US",
           transcribe: async () => {
-            session.dropPauseSend();
+            if (where.endsWith("long after")) session.dropPauseSend();
+            if (where.endsWith("fills")) filled = true;
             return "spoken text";
           },
         });
@@ -207,7 +211,7 @@ describe("global voice input", () => {
         waitForDraft: async () => {
           events.push("wait");
         },
-        sendAfterPause: () => (where === "in a filled draft" ? null : () => events.push("send")),
+        sendAfterPause: () => (filled ? null : () => events.push("send")),
       };
       const attach = () => {
         session.setOwnerFocused("draft", true);
@@ -235,17 +239,18 @@ describe("global voice input", () => {
         session.controller.cancel();
         return;
       }
-      if (where === "before the draft opens") {
+      if (where.startsWith("before ")) {
         expect(session.controller.currentState.phase).toBe("transcribing");
         expect(events).toEqual([]);
+        if (where.endsWith("long after")) await vi.advanceTimersByTimeAsync(10_000);
         attach();
         await vi.advanceTimersByTimeAsync(0);
       }
       expect(session.controller.currentState.phase).toBe("idle");
       expect(events).toEqual(
-        ["in a filled draft", "in another draft", "in an empty draft, long after"].includes(where)
-          ? ["wait", "commit"]
-          : ["wait", "commit", "send"],
+        where === "before the draft opens" || where === "in an empty draft"
+          ? ["wait", "commit", "send"]
+          : ["wait", "commit"],
       );
     } finally {
       vi.useRealTimers();

@@ -42,6 +42,8 @@ export interface AssistDictation {
   readonly drop: () => void;
 }
 
+export const PAUSE_SEND_LIMIT_MILLIS = 10_000;
+
 export function waitForTargetDraft(
   readTarget: () => {
     readonly waitForDraft?: (signal: AbortSignal) => Promise<void> | undefined;

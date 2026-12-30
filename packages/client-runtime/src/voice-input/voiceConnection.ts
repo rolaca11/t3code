@@ -17,6 +17,7 @@ import type { EnvironmentPresentation } from "../connection/presentation.ts";
 import { translatableMessage } from "../errors/translatable.ts";
 import { type EnvironmentCatalogState, enabledEnvironmentIds } from "../state/connections.ts";
 import { sessionDeniesScope } from "../state/session.ts";
+import { PAUSE_SEND_LIMIT_MILLIS } from "./assistDictation.ts";
 import { createDeferredTranscriber } from "./deferredTranscriber.ts";
 import { VoiceTranscriptionError, type VoiceTranscriber } from "./transcription.ts";
 import { waitForAtom } from "./waitForAtom.ts";
@@ -67,8 +68,6 @@ export function createVoiceConnectionStateAtoms(input: {
   );
 }
 
-const LATE_CONNECTION_MILLIS = 10_000;
-
 export function createDeferredConnectionTranscriber(
   registry: AtomRegistry.AtomRegistry,
   connectionStateAtom: Atom.Atom<VoiceConnectionState>,
@@ -83,7 +82,7 @@ export function createDeferredConnectionTranscriber(
       (state): state is Exclude<VoiceConnectionState, "waiting"> => state !== "waiting",
       signal,
     );
-    if (Effect.runSync(Clock.currentTimeMillis) - waitingFrom >= LATE_CONNECTION_MILLIS)
+    if (Effect.runSync(Clock.currentTimeMillis) - waitingFrom >= PAUSE_SEND_LIMIT_MILLIS)
       onLateConnection();
     if (connection !== "unavailable") return transcriberFor(connection);
     throw new VoiceTranscriptionError({

@@ -8,6 +8,11 @@ export interface VoiceRecordingSample {
   readonly metering: number;
 }
 
+export interface VoiceTranscript {
+  readonly text: string;
+  readonly isComplete: boolean;
+}
+
 /** An audio input route reported by the OS (port types match apps/mobile's microphonePriority). */
 export interface VoiceAudioInput {
   readonly uid: string;
@@ -61,5 +66,5 @@ export declare class T3Voice extends HybridObject {
   preferredLocales(): string[];
   /** Installs the model for `locale` if needed; resolves the matched locale, or undefined when unsupported. */
   prepareAppleSpeech(locale: string): Promise<string | undefined>;
-  transcribeWithAppleSpeech(path: string, locale: string): Promise<string>;
+  transcribeWithAppleSpeech(path: string, locale: string): Promise<VoiceTranscript>;
 }

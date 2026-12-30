@@ -398,7 +398,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
     }
   }
 
-  override fun transcribeWithAppleSpeech(path: String, locale: String): Promise<String> = Promise.async {
+  override fun transcribeWithAppleSpeech(path: String, locale: String): Promise<VoiceTranscript> = Promise.async {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || !isAppleSpeechAvailable()) {
       throw UnsupportedOperationException("On-device speech recognition requires Android 13 or later")
     }
@@ -462,10 +462,10 @@ class HybridT3Voice : HybridT3VoiceSpec() {
           runCatching { readEnd.close() }
         }
 
-        fun succeed(text: String) {
+        fun succeed(text: String, isComplete: Boolean = true) {
           if (!settled.compareAndSet(false, true)) return
           cleanup()
-          if (cont.isActive) cont.resume(text.trim())
+          if (cont.isActive) cont.resume(VoiceTranscript(text.trim(), isComplete))
         }
 
         fun fail(err: Throwable) {
@@ -520,7 +520,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
           override fun onError(error: Int) {
             mainHandler.removeCallbacks(timeoutRunnable)
             if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-              succeed(segments.toString())
+              succeed(segments.toString(), isComplete = error != SpeechRecognizer.ERROR_NO_MATCH)
             } else {
               fail(IllegalStateException("On-device speech recognition failed (code $error)"))
             }

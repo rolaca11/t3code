@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  PAUSE_SEND_LIMIT_MILLIS,
   VoiceInputController,
   createDeferredTranscriber,
   createSpeechPauseDetector,
@@ -117,8 +118,9 @@ const appleTranscriber: VoiceTranscriber = {
       transcribe: async (path, { signal: transcribeSignal }) => {
         const resolved = await model;
         try {
-          const text = await voice.transcribeWithAppleSpeech(path, resolved);
+          const { text, isComplete } = await voice.transcribeWithAppleSpeech(path, resolved);
           throwIfVoiceTranscriptionAborted(transcribeSignal);
+          if (!isComplete) globalVoiceSession.dropPauseSend();
           return text;
         } catch (cause) {
           throwIfVoiceTranscriptionAborted(transcribeSignal);
@@ -211,7 +213,7 @@ class GlobalVoiceSession {
   private recordingKey: string | null = null;
   private deferred: DetachedVoiceTarget["detached"] | null = null;
   private heardPause: ReturnType<typeof createSpeechPauseDetector> | null = null;
-  private sendsOnAttach = false;
+  private pausedAt: number | null = null;
   private sendsByPause = false;
   private snapshot: VoiceInputSnapshot = EMPTY_SNAPSHOT;
   private readonly listeners = new Set<() => void>();
@@ -269,7 +271,7 @@ class GlobalVoiceSession {
     }
     if (target.ownerKey !== this.target?.ownerKey) this.recordingKey = target.ownerKey;
     this.target = target;
-    this.sendsOnAttach = false;
+    this.pausedAt = null;
     this.setPendingSend(null);
     this.publish({ ...this.snapshot, rawAudio });
     return controller.start();
@@ -285,15 +287,16 @@ class GlobalVoiceSession {
       label: target.label ?? null,
       isDetached: false,
     });
-    if (this.sendsOnAttach) this.queuePauseSend();
-    this.sendsOnAttach = false;
+    if (this.pausedAt !== null && Date.now() - this.pausedAt < PAUSE_SEND_LIMIT_MILLIS)
+      this.queuePauseSend();
+    this.pausedAt = null;
     detached.attach();
   }
 
   private finishAfterPause(heard: "pause" | "silence"): void {
     this.heardPause = null;
     if (heard === "silence") return this.stop();
-    if (this.snapshot.isDetached) this.sendsOnAttach = true;
+    if (this.snapshot.isDetached) this.pausedAt = Date.now();
     else if (this.queuePauseSend()) return;
     void this.controller?.stop();
   }
@@ -309,8 +312,8 @@ class GlobalVoiceSession {
     );
   }
 
-  private dropPauseSend(): void {
-    this.sendsOnAttach = false;
+  dropPauseSend(): void {
+    this.pausedAt = null;
     if (this.sendsByPause) this.setPendingSend(null);
   }
 
@@ -448,7 +451,10 @@ class GlobalVoiceSession {
         const draft = this.target?.readDraft() ?? null;
         return draft && { ...draft, ownerKey: this.recordingKey ?? draft.ownerKey };
       },
-      commitDraft: (text, selection) => this.target?.commitDraft(text, selection),
+      commitDraft: (text, selection) => {
+        if (this.sendsByPause && this.target?.sendsAfterPause?.() !== true) this.dropPauseSend();
+        this.target?.commitDraft(text, selection);
+      },
       onDraftCommitted: () => {
         const pending = this.snapshot.pendingSend;
         if (pending !== null && pending.ownerKey === this.target?.ownerKey) {
