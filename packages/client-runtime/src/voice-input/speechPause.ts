@@ -10,7 +10,7 @@ const SPEECH_DECIBELS = -45;
 const SPEECH_ABOVE_QUIET_DECIBELS = 8;
 const QUIET_SPREAD_DECIBELS = 7;
 const VOICED_SPREAD_DECIBELS = 10;
-const HANDLING_MILLIS = 400;
+const HANDLING_MILLIS = 300;
 
 interface Sample {
   readonly at: number;
@@ -40,6 +40,7 @@ export function createSpeechPauseDetector(): (sample: {
   let voice = QUIETEST_DECIBELS;
   let steadyFrom = 0;
   let voicedAt = 0;
+  let isSpeechOver = false;
 
   return ({ durationMillis: at, metering }) => {
     const millis = at - last;
@@ -60,6 +61,7 @@ export function createSpeechPauseDetector(): (sample: {
     );
     voice = Math.max(voice, sustained);
     if (sustained >= voice - VOICED_SPREAD_DECIBELS) voicedAt = at;
+    if (voice >= SPEECH_DECIBELS && at - voicedAt >= LONGEST_PAUSE_MILLIS) isSpeechOver = true;
     if (at - heardFrom < PAUSE_MILLIS) return null;
 
     const ranked = loudestFirst(samples);
@@ -71,7 +73,7 @@ export function createSpeechPauseDetector(): (sample: {
       top - bottom < QUIET_SPREAD_DECIBELS &&
       voice >= Math.max(SPEECH_DECIBELS, top + SPEECH_ABOVE_QUIET_DECIBELS)
     )
-      return at - voicedAt < LONGEST_PAUSE_MILLIS ? "pause" : "silence";
+      return isSpeechOver ? "silence" : "pause";
 
     const background = ranked[Math.floor(ranked.length * 0.8)]?.level ?? level;
     const loud = Math.max(SPEECH_DECIBELS, background + QUIET_SPREAD_DECIBELS);

@@ -8,7 +8,18 @@ function pausedAt(
   noise: number,
   spans: ReadonlyArray<
     readonly [
-      "speech" | "murmur" | "quiet" | "rustle" | "tick" | "fan" | "bump" | "silent" | "missed",
+      (
+        | "speech"
+        | "soft"
+        | "murmur"
+        | "quiet"
+        | "rustle"
+        | "tick"
+        | "fan"
+        | "bump"
+        | "silent"
+        | "missed"
+      ),
       number,
     ]
   >,
@@ -22,6 +33,7 @@ function pausedAt(
         const step = durationMillis / 100;
         const metering = {
           speech: SYLLABLES[step % SYLLABLES.length]!,
+          soft: -36 + (step % 3),
           murmur: SYLLABLES[step % SYLLABLES.length]! - 30,
           quiet: noise + (step % 3),
           rustle: step % 2 === 0 ? -49 : -58,
@@ -48,6 +60,15 @@ it.each([-160, -55, -42])("stops after two seconds of quiet with noise at %s dB"
       ["quiet", 5_000],
     ]),
   ).toBe("pause at 17400");
+});
+
+it("sends a short command that starts with the recording", () => {
+  expect(
+    pausedAt(-55, [
+      ["speech", 600],
+      ["quiet", 5_000],
+    ]),
+  ).toBe("pause at 2500");
 });
 
 it("does not take soft speech after a bump, or audio it missed, for a pause", () => {
@@ -120,4 +141,11 @@ it("does not send what it heard once the speech is long over", () => {
       ["quiet", 3_000],
     ]),
   ).toBe("silence at 10000");
+  expect(
+    pausedAt(-46, [
+      ["soft", 2_000],
+      ["rustle", 6_400],
+      ["quiet", 3_000],
+    ]),
+  ).toBe("silence at 10400");
 });

@@ -293,6 +293,10 @@ export class VoiceInputSession {
     return this.controller.appMovedToBackground();
   }
 
+  appReturned(): void {
+    if (!isPauseSendLate(this.leftAppAt)) this.leftAppAt = null;
+  }
+
   dropPauseSend(): void {
     this.pausedAt = null;
     if (!this.pendingSend?.byPause) return;

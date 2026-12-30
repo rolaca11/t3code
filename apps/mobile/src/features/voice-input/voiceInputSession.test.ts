@@ -174,6 +174,7 @@ describe("global voice input", () => {
     "in a draft that a share fills",
     "in an empty draft, then the phone is locked",
     "in an empty draft, then the app is left for long",
+    "in an empty draft, then the user is back at once",
     "in another draft",
     "microphone button",
   ])("handles a pause after speech (%s)", async (where) => {
@@ -198,6 +199,11 @@ describe("global voice input", () => {
             if (left !== null) {
               void session.appMovedToBackground();
               vi.setSystemTime(Date.now() + left);
+            }
+            if (where.endsWith("back at once")) {
+              void session.appMovedToBackground();
+              session.appReturned();
+              vi.setSystemTime(Date.now() + 11_000);
             }
             return "spoken text";
           },
@@ -259,6 +265,7 @@ describe("global voice input", () => {
           "before the draft opens",
           "in an empty draft",
           "in an empty draft, then the phone is locked",
+          "in an empty draft, then the user is back at once",
         ].includes(where)
           ? ["wait", "commit", "send"]
           : ["wait", "commit"],

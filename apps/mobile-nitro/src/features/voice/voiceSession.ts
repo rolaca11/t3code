@@ -412,7 +412,7 @@ class GlobalVoiceSession {
       if (state === "background") {
         this.leftAppAt ??= Date.now();
         void this.controller?.appMovedToBackground();
-      }
+      } else if (!isPauseSendLate(this.leftAppAt)) this.leftAppAt = null;
     });
     this.controller = new VoiceInputController({
       retryFailedRecording: true,

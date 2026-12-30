@@ -465,10 +465,15 @@ class HybridT3Voice : HybridT3VoiceSpec() {
           runCatching { readEnd.close() }
         }
 
-        fun succeed(text: String, isComplete: Boolean) {
+        fun succeed(isFinal: Boolean) {
           if (!settled.compareAndSet(false, true)) return
+          val hasReadAll = runCatching {
+            FileInputStream(readEnd.fileDescriptor).available() == 0
+          }.getOrDefault(false)
           cleanup()
-          if (cont.isActive) cont.resume(VoiceTranscript(text.trim(), isComplete))
+          if (cont.isActive) {
+            cont.resume(VoiceTranscript(segments.toString().trim(), isFinal && heardAll.get() && hasReadAll))
+          }
         }
 
         fun fail(err: Throwable) {
@@ -508,7 +513,7 @@ class HybridT3Voice : HybridT3VoiceSpec() {
 
           override fun onEndOfSegmentedSession() {
             mainHandler.removeCallbacks(timeoutRunnable)
-            succeed(segments.toString(), isComplete = true)
+            succeed(isFinal = true)
           }
 
           override fun onResults(results: Bundle?) {
@@ -521,13 +526,13 @@ class HybridT3Voice : HybridT3VoiceSpec() {
               if (segments.isNotEmpty()) segments.append(' ')
               segments.append(best)
             }
-            succeed(segments.toString(), isComplete = heardAll.get())
+            succeed(isFinal = true)
           }
 
           override fun onError(error: Int) {
             mainHandler.removeCallbacks(timeoutRunnable)
             if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-              succeed(segments.toString(), isComplete = heardAll.get() && !inSpeech)
+              succeed(isFinal = !inSpeech)
             } else {
               fail(IllegalStateException("On-device speech recognition failed (code $error)"))
             }
